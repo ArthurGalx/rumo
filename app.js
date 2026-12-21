@@ -933,7 +933,7 @@ function trelloImport(txt, boardId) {
   cards.forEach((c, i) => {
     const labels = (c.labels && c.labels.length ? c.labels : (c.idLabels || []).map(id => labelsById[id]).filter(Boolean)).map(l => l.name || '').filter(Boolean);
     const imps = [], tags = [];
-    for (const n of labels) { const k = fold(n); if (IMP_LABEL[k]) imps.push(IMP_LABEL[k]); else tags.push(k.replace(/\s+/g, '-')); }
+    for (const n of labels) { const k = fold(n); if (IMP_LABEL[k]) imps.push(IMP_LABEL[k]); else tags.push(n.toLowerCase().trim().replace(/\s+/g, '-')); }
     const impact = imps.length ? Math.max(...imps) : 3;
     b.seq = (b.seq || 0) + 1;
     const due = c.due ? dk(Date.parse(c.due)) : '';

@@ -553,3 +553,6 @@ body.m-dark #main.bg-paisagem{--hink:#fff6d0;--glass:rgb(15 22 12/.7)}
   .garden img{width:120px;height:144px}
   .hero{gap:14px}
 }
+/* aviso: não encolher pela metade da tela (left:50%) nem cortar o botão */
+#toast{width:max-content}
+#toast button{flex-shrink:0}
