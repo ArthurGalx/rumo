@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Rumo</title>
+<meta name="description" content="Organizador pessoal de tarefas com quadros, matriz impacto × esforço e semana gamificada.">
+<meta name="theme-color" content="#56663a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Rumo">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <div class="brand"><img class="logo" src="icons/icon.svg" alt="">Rumo</div>
+    <button id="player" class="player" type="button" aria-label="Abrir semana"></button>
+    <div class="sidehead">Quadros</div>
+    <nav id="boards"></nav>
+    <button id="newboard" class="ghostbtn" type="button">+ Novo quadro</button>
+    <div class="sidefoot">
+      <button id="gear" class="ghostbtn" type="button">Ajustes</button>
+      <span id="sync" class="sync"></span>
+    </div>
+  </aside>
+
+  <main id="main">
+    <div id="bgimg"></div>
+    <header id="top">
+      <div class="row1">
+        <button id="bsw" type="button"><span id="bname">Rumo</span><svg viewBox="0 0 24 24" class="i" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <nav id="tabs" aria-label="Visões">
+          <button type="button" data-v="quadro">Quadro</button>
+          <button type="button" data-v="lista">Lista</button>
+          <button type="button" data-v="matriz">Matriz</button>
+          <button type="button" data-v="habitos">Hábitos</button>
+          <button type="button" data-v="semana">Semana</button>
+        </nav>
+        <span class="sp"></span>
+        <button id="lvchip" type="button" aria-label="Seu nível"></button>
+        <button id="gear2" class="ib" type="button" aria-label="Ajustes"><svg viewBox="0 0 24 24" class="i" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+      </div>
+      <div class="row2">
+        <label class="search"><svg viewBox="0 0 24 24" class="i" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><input id="q" type="search" placeholder="Buscar tarefas, tags ou códigos" autocomplete="off"></label>
+        <select id="sort" aria-label="Ordenação">
+          <option value="valor">Maior impacto, menor esforço</option>
+          <option value="razao">Melhor impacto ÷ esforço</option>
+          <option value="prazo">Prazo mais próximo</option>
+          <option value="manual">Ordem manual</option>
+        </select>
+        <button id="add" class="primary" type="button"><svg viewBox="0 0 24 24" class="i" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Tarefa</span></button>
+      </div>
+      <div id="tagbar"></div>
+    </header>
+    <section id="view" aria-live="polite"></section>
+  </main>
+</div>
+
+<nav id="bnav" aria-label="Visões">
+  <button type="button" data-v="quadro"><svg viewBox="0 0 24 24" class="i" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/></svg>Quadro</button>
+  <button type="button" data-v="lista"><svg viewBox="0 0 24 24" class="i" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg>Lista</button>
+  <button type="button" id="fab" aria-label="Nova tarefa"><svg viewBox="0 0 24 24" class="i" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button type="button" data-v="matriz"><svg viewBox="0 0 24 24" class="i" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M12 3v18M3 12h18"/></svg>Matriz</button>
+  <button type="button" data-v="habitos"><svg viewBox="0 0 24 24" class="i" aria-hidden="true"><path d="M12 21v-8M12 13c0-4-3-6-7-6 0 4 3 6 7 6zM12 11c0-4 3-6 7-6 0 4-3 6-7 6z"/></svg>Hábitos</button>
+  <button type="button" data-v="semana"><svg viewBox="0 0 24 24" class="i" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8M10 17h4"/></svg>Semana</button>
+</nav>
+
+<div id="sheet" hidden><div class="scrim" data-close></div><div class="dlg" role="dialog" aria-modal="true"></div></div>
+<div id="toast" role="status"></div>
+<div id="fx" aria-hidden="true"></div>
+
+<script src="pixel.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
