@@ -1011,6 +1011,8 @@ function closeSheet() {
   if (fn) fn();
 }
 const seg = (id, vals, cur, labels) => `<div class="seg${vals.length === 3 ? ' s3' : vals.length === 2 ? ' s2' : ''}" id="${id}" role="group">${vals.map((v, i) => `<button type="button" data-v="${v}" aria-pressed="${String(v) === String(cur)}">${labels ? `<b>${v}</b><small>${labels[i]}</small>` : `<b>${v}</b>`}</button>`).join('')}</div>`;
+// botões só com texto (sem número em cima): o texto nunca some no celular
+const segT = (id, vals, cur, labels) => seg(id, vals, cur, labels).replace(/<b>[^<]*<\/b><small>([^<]*)<\/small>/g, '<span class="lb">$1</span>');
 const swatches = (id, list, cur) => `<div class="sw" id="${id}">${list.map(([v, c, n]) => `<button type="button" data-v="${v}" aria-pressed="${v === cur}" style="background:${c || v}" aria-label="${n || c}" title="${n || c}"></button>`).join('')}</div>`;
 
 /* ---- editor de tarefa ---- */
@@ -1172,7 +1174,7 @@ function drawBoardSheet(focusId) {
     <div class="two"><label class="fld"><span>Nome</span><input id="be-name" class="in" value="${esc(b.name)}" placeholder="Ex.: Vida, Trabalho, Estudos" autofocus></label>
       <label class="fld"><span>Sigla dos códigos</span><input id="be-key" class="in" value="${esc(b.key)}" placeholder="${esc(mkKey(b.name || 'Quadro'))}" maxlength="5"></label></div>
     <div class="fld"><span>Cor do quadro</span>${swatches('be-bg', BG, b.bg)}</div>
-    <div class="fld"><span>Fundo</span>${seg('be-mode', ['cor', 'paisagem', 'imagem'], b.bgMode || 'cor', ['Cor e símbolos', 'Paisagem ilustrada', 'Sua imagem']).replace(/<b>(cor|paisagem|imagem)<\/b>/g, '')}
+    <div class="fld"><span>Fundo</span>${segT('be-mode', ['cor', 'paisagem', 'imagem'], b.bgMode || 'cor', ['Cor e símbolos', 'Paisagem ilustrada', 'Sua imagem'])}
       ${(b.bgMode || 'cor') === 'imagem' ? `<div class="bgmode">${b.img || getImg(b.id) ? `<span class="bgthumb" style="background-image:url('${b.img || getImg(b.id)}')"></span>` : ''}<label class="btn" style="cursor:pointer">${b.img || getImg(b.id) ? 'Trocar imagem' : 'Escolher imagem'}<input type="file" id="be-img" accept="image/*" hidden></label><label class="toggle"><input type="checkbox" id="be-px" ${b.imgPx === false ? '' : 'checked'}> Efeito pixel</label></div>` : ''}</div>
     ${b.isNew ? `<div class="fld"><span>Modelo de colunas</span>${seg('be-tpl', ['simples', 'trabalho', 'vida'], b.tpl)}</div><p class="hint">${TPL[b.tpl].join(' → ')}</p>` : ''}
     <div class="fld"><span>Colunas (a marcada como “concluída” dá XP)</span><div class="colsed">${b.cols.map((c, i) => `<div class="cer">
@@ -1224,11 +1226,11 @@ function openHabit(id, preset) {
 function openSettings() {
   const p = S.profile;
   openSheet(`<div><div class="dh"><h2>Ajustes</h2><button type="button" class="ib x" data-close aria-label="Fechar">${ic('x')}</button></div>
-    <div class="fld"><span>Aparência</span>${seg('st-mode', ['auto', 'light', 'dark'], p.mode, ['Sistema', 'Claro', 'Escuro']).replace(/<b>(auto|light|dark)<\/b>/g, '')}</div>
+    <div class="fld"><span>Aparência</span>${segT('st-mode', ['auto', 'light', 'dark'], p.mode, ['Sistema', 'Claro', 'Escuro'])}</div>
     <div class="fld"><span>Fundo da Semana e dos Hábitos</span>${swatches('st-home', BG, p.homeBg || 'bosque')}
-      <div style="margin-top:8px">${seg('st-hmode', ['cor', 'paisagem'], p.homeMode || 'cor', ['Cor e símbolos', 'Paisagem ilustrada']).replace(/<b>(cor|paisagem)<\/b>/g, '')}</div></div>
+      <div style="margin-top:8px">${segT('st-hmode', ['cor', 'paisagem'], p.homeMode || 'cor', ['Cor e símbolos', 'Paisagem ilustrada'])}</div></div>
     <div class="fld"><span>Cor de destaque</span>${swatches('st-acc', ACC.map(([c, n]) => [c, c, n]), p.acc)}</div>
-    <div class="fld"><span>Cartões</span>${seg('st-dense', ['false', 'true'], String(!!p.dense), ['Confortáveis', 'Compactos']).replace(/<b>(true|false)<\/b>/g, '')}</div>
+    <div class="fld"><span>Cartões</span>${segT('st-dense', ['false', 'true'], String(!!p.dense), ['Confortáveis', 'Compactos'])}</div>
     <div class="fld"><span>O que aparece nos cartões</span>${cardFieldsHtml()}</div>
     <label class="fld"><span>Meta de XP por semana</span><input id="st-goal" class="in" type="number" min="50" step="10" inputmode="numeric" value="${p.goal}" style="max-width:200px"></label>
     ${syncBox()}
@@ -1818,6 +1820,19 @@ $('#q').value = S.ui.q || '';
 draw();
 setSync(SY.cfg.token ? (SY.cfg.last ? 'Sincronizado às ' + hhmm(SY.cfg.last) : 'Sincronização ligada') : S.started ? 'Salvo neste aparelho' : '');
 syncNow();
+/* iPhone no Safari: convite para instalar como app (tela cheia, sem as barras do navegador) */
+{
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  document.documentElement.classList.toggle('standalone', !!standalone);
+  let seen = 0; try { seen = +localStorage.getItem('rumo.inst') || 0; } catch {}
+  if (ios && !standalone && Date.now() - seen > 3 * 864e5) {
+    const el = document.createElement('div'); el.className = 'inst'; el.setAttribute('role', 'note');
+    el.innerHTML = `<img src="icons/icon-192.png" alt=""><div><b>Use o Rumo como app</b><span>Toque em <svg viewBox="0 0 24 24" class="i" aria-label="Compartilhar"><path d="M12 15V3M7 8l5-5 5 5M5 12v8h14v-8"/></svg> (Compartilhar) e depois em <b>Adicionar à Tela de Início</b>. Ele abre em tela cheia, sem as barras do Safari.</span></div><button type="button" aria-label="Fechar">${ic('x')}</button>`;
+    el.querySelector('button').onclick = () => { el.remove(); try { localStorage.setItem('rumo.inst', Date.now()); } catch {} };
+    document.body.appendChild(el);
+  }
+}
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 navigator.storage?.persist?.().catch(() => {});
 }

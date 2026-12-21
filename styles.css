@@ -659,7 +659,6 @@ textarea.pin.grow{resize:none;overflow:hidden;line-height:1.6;font-size:16.5px;m
 .mt.mc{--c:var(--acc)}
 @media (max-width:900px){
   .dlg.page{padding:14px 16px calc(24px + env(safe-area-inset-bottom))}
-  .pg-top{top:-14px}
   .pr{grid-template-columns:118px minmax(0,1fr);gap:4px}
   .pl{font-size:14px;gap:6px;padding:6px 2px}
   .pl .fi{display:none}
@@ -742,3 +741,22 @@ button.drow:hover{background:var(--card2);color:var(--ink)}
 .dacts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px}
 .dacts .ghostbtn{width:auto;padding:6px 10px;min-height:34px;font-size:13.5px}
 .dacts .hint{margin:0;font-size:12.5px}
+/* botões de opção só com texto */
+.seg button .lb{font-size:14.5px;font-weight:700;color:var(--ink);text-align:center;padding:0 4px}
+.seg button[aria-pressed=true] .lb{color:var(--acc)}
+/* folhas: o X fica sempre à vista e a folha cabe na tela visível do celular (barras do Safari incluídas) */
+.dlg > div > .dh:first-child,.dlg > form > .dh:first-child{position:sticky;top:-22px;z-index:3;background:var(--panel);margin:-22px -22px 14px;padding:16px 22px 10px;box-shadow:0 2px 0 0 var(--line)}
+@media (max-width:900px){.dlg{max-height:85vh;max-height:calc(100dvh - 10px)}}
+@media (max-width:900px){.pg-top{top:-14px}}
+/* jeito de app no celular */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+button,a,input,select,textarea,label,.card,tr{touch-action:manipulation}
+@media (max-width:900px){input,select,textarea{font-size:max(16px,1em)}}
+.inst{position:fixed;left:10px;right:10px;bottom:calc(86px + env(safe-area-inset-bottom));z-index:65;display:flex;gap:12px;align-items:flex-start;background:var(--panel);color:var(--ink);padding:12px;box-shadow:var(--px),0 8px 0 0 rgb(40 20 0/.25),var(--bevel)}
+.inst img{width:44px;height:44px;image-rendering:pixelated;flex:none}
+.inst div{display:flex;flex-direction:column;gap:2px;font-size:14px;line-height:1.4}
+.inst div > b{font:600 16px var(--hf)}
+.inst .i{width:17px;height:17px;vertical-align:-3px;stroke:currentColor;fill:none;stroke-width:2}
+.inst button{flex:none;border:0;background:var(--card2);color:var(--ink);width:36px;height:36px;display:grid;place-items:center}
+@media (min-width:901px){.inst{display:none}}
