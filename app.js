@@ -61,31 +61,54 @@ const KEY = 'rumo.v1', UIKEY = 'rumo.ui';
 const HABIT_XP = 8;
 
 /* ================= estado ================= */
-const S = { boards:{}, tasks:{}, habits:{}, profile:{...DEF},
+const S = { boards:{}, tasks:{}, habits:{}, profile:{...DEF}, del:{},
   ui:{ board:null, view:'quadro', sort:'valor', q:'', tag:'', all:false, hideDone:true, hday:null } };
 
 function load() {
   try {
     const d = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (d) { S.boards = d.boards || {}; S.tasks = d.tasks || {}; S.habits = d.habits || {}; S.profile = {...DEF, ...(d.profile || {})}; }
+    if (d) { S.boards = d.boards || {}; S.tasks = d.tasks || {}; S.habits = d.habits || {}; S.profile = {...DEF, ...(d.profile || {})}; S.del = d.del || {}; }
     S.started = !!d;
   } catch { S.started = false; }
   try { Object.assign(S.ui, JSON.parse(localStorage.getItem(UIKEY) || '{}')); } catch {}
   for (const t of Object.values(S.tasks)) normTask(t);
+  snap();
+}
+/* Cada item guarda "upd" (quando mudou pela última vez) e cada exclusão vira uma marca em S.del.
+   Assim dois aparelhos podem ser mesclados item a item. As marcas são postas aqui, na hora de
+   salvar, comparando com a última versão salva: nenhum ponto do código precisa lembrar disso. */
+const KINDS = ['boards', 'tasks', 'habits'];
+let SNAP = null;
+const bare = o => { const { upd, ...r } = o; return JSON.stringify(r); };
+function snap() {
+  SNAP = { profile:bare(S.profile) };
+  for (const k of KINDS) { SNAP[k] = {}; for (const [id, o] of Object.entries(S[k])) SNAP[k][id] = bare(o); }
+}
+function stamp() {
+  if (!SNAP) { snap(); return 0; }
+  const now = Date.now(); let n = 0;
+  for (const k of KINDS) {
+    for (const [id, o] of Object.entries(S[k])) if (SNAP[k][id] !== bare(o)) { o.upd = now; delete S.del[k + ':' + id]; n++; }
+    for (const id in SNAP[k]) if (!S[k][id]) { S.del[k + ':' + id] = now; n++; }
+  }
+  if (SNAP.profile !== bare(S.profile)) { S.profile.upd = now; n++; }
+  snap(); return n;
+}
+const dataOf = () => ({ boards:S.boards, tasks:S.tasks, habits:S.habits, profile:S.profile, del:S.del });
+function persist() {
+  const n = stamp();
+  try { localStorage.setItem(KEY, JSON.stringify({ v:1, ...dataOf(), saved:Date.now() })); return n; }
+  catch { setSync('Não foi possível salvar: armazenamento cheio ou bloqueado'); return -1; }
 }
 let saveT = 0;
 function save() {
   clearTimeout(saveT);
-  saveT = setTimeout(() => {
-    try {
-      localStorage.setItem(KEY, JSON.stringify({ v:1, boards:S.boards, tasks:S.tasks, habits:S.habits, profile:S.profile, saved:Date.now() }));
-      setSync('Salvo neste aparelho');
-    } catch { setSync('Não foi possível salvar: armazenamento cheio ou bloqueado'); }
-  }, 150);
+  saveT = setTimeout(() => { saveT = 0; const n = persist(); if (n >= 0) { setSync(SY.cfg.token ? SY.msg || 'Salvo' : 'Salvo neste aparelho'); if (n) syncSoon(); } }, 150);
 }
+function flushSave() { if (saveT) { clearTimeout(saveT); saveT = 0; if (persist() > 0) SY.dirty = true; } }
 function saveUi() { try { localStorage.setItem(UIKEY, JSON.stringify(S.ui)); } catch {} }
 function setSync(t) { const el = $('#sync'); if (el) el.textContent = t; }
-addEventListener('pagehide', () => { if (saveT) { clearTimeout(saveT); try { localStorage.setItem(KEY, JSON.stringify({ v:1, boards:S.boards, tasks:S.tasks, habits:S.habits, profile:S.profile, saved:Date.now() })); } catch {} } });
+addEventListener('pagehide', flushSave);
 
 function normTask(t) {
   t.impact = +t.impact || 3; t.effort = +t.effort || 3;
@@ -96,6 +119,136 @@ function normTask(t) {
 const putTask = t => { S.tasks[t.id] = t; save(); render(); };
 const putBoard = b => { S.boards[b.id] = b; save(); render(); };
 const putHabit = h => { S.habits[h.id] = h; save(); render(); };
+
+/* ================= sincronização (Gist privado no GitHub) ================= */
+// O token fica só no localStorage deste aparelho. O GitHub guarda um arquivo rumo.json num Gist secreto.
+const SYKEY = 'rumo.sync', GH = 'https://api.github.com', GIST_DESC = 'rumo-sync', GIST_FILE = 'rumo.json';
+const SY = { cfg:{}, busy:false, again:false, dirty:false, msg:'', t:0 };
+try { SY.cfg = JSON.parse(localStorage.getItem(SYKEY) || '{}') || {}; } catch {}
+const saveSyCfg = () => { try { localStorage.setItem(SYKEY, JSON.stringify(SY.cfg)); } catch {} };
+const hhmm = ts => new Date(ts).toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' });
+function syStatus(msg) { SY.msg = msg; setSync(msg); const el = $('#sy-status'); if (el) el.textContent = msg; }
+
+async function gh(path, opt = {}) {
+  let r;
+  try {
+    r = await fetch(GH + path, { ...opt, cache:'no-store', headers:{ Accept:'application/vnd.github+json', Authorization:'Bearer ' + SY.cfg.token,
+      'X-GitHub-Api-Version':'2022-11-28', ...(opt.body ? { 'Content-Type':'application/json' } : {}) } });
+  } catch { throw { off:true }; }
+  if (!r.ok) throw { status:r.status };
+  return r.json();
+}
+async function readGist() {
+  const g = await gh('/gists/' + SY.cfg.gist);
+  const f = g.files?.[GIST_FILE];
+  if (!f) return null;
+  let txt = f.content;
+  if (f.truncated) { const r = await fetch(f.raw_url, { cache:'no-store' }); txt = await r.text(); }
+  try { return JSON.parse(txt); } catch { return null; }
+}
+const gistBody = d => JSON.stringify({ files:{ [GIST_FILE]:{ content:JSON.stringify({ app:'rumo', v:2, at:new Date().toISOString(), ...d }) } } });
+
+// Mescla item a item: vence quem mudou por último; uma exclusão vence se for mais nova que a última mudança.
+const DEL_KEEP = 60 * 864e5;
+function mergeData(a, b) {
+  const out = { del:{} }, now = Date.now();
+  for (const src of [a.del || {}, b.del || {}]) for (const [k, ts] of Object.entries(src)) if (now - ts < DEL_KEEP && !(out.del[k] >= ts)) out.del[k] = ts;
+  for (const k of KINDS) {
+    out[k] = {};
+    const A = a[k] || {}, B = b[k] || {};
+    for (const id of new Set([...Object.keys(A), ...Object.keys(B)])) {
+      const x = A[id], y = B[id];
+      let w = !x ? y : !y ? x : (x.upd || 0) >= (y.upd || 0) ? x : y;
+      if (k === 'habits' && x && y) { const o = w === x ? y : x; w = { ...w, log:{ ...(o.log || {}), ...(w.log || {}) } }; }
+      const gone = out.del[k + ':' + id];
+      if (gone && gone >= (w.upd || 0)) continue;
+      if (gone) delete out.del[k + ':' + id];
+      out[k][id] = w;
+    }
+  }
+  const pa = a.profile || {}, pb = b.profile || {};
+  out.profile = (pa.upd || 0) >= (pb.upd || 0) ? pa : pb;
+  return out;
+}
+const sameData = (a, b) => KINDS.every(k => JSON.stringify(a[k] || {}) === JSON.stringify(b[k] || {}))
+  && JSON.stringify(a.profile || {}) === JSON.stringify(b.profile || {}) && JSON.stringify(a.del || {}) === JSON.stringify(b.del || {});
+const sortKeys = o => { if (Array.isArray(o)) return o.map(sortKeys); if (o && typeof o === 'object') { const r = {}; for (const k of Object.keys(o).sort()) r[k] = sortKeys(o[k]); return r; } return o; };
+
+function applyData(m) {
+  S.boards = m.boards; S.tasks = m.tasks; S.habits = m.habits; S.profile = { ...DEF, ...m.profile }; S.del = m.del;
+  Object.values(S.tasks).forEach(normTask);
+  if (Object.keys(S.boards).length || Object.keys(S.tasks).length || Object.keys(S.habits).length) S.started = true;
+  if (S.ui.board && !S.boards[S.ui.board]) S.ui.board = null;
+  snap();
+  try { localStorage.setItem(KEY, JSON.stringify({ v:1, ...dataOf(), saved:Date.now() })); } catch {}
+  render();
+}
+
+async function syncNow(manual) {
+  if (!SY.cfg.token || !SY.cfg.gist) return;
+  if (SY.busy) { SY.again = true; return; }
+  if (E || HE || BE) { if (manual) syStatus('Feche o editor aberto para sincronizar'); else syncSoon(); return; }
+  SY.busy = true; clearTimeout(SY.t);
+  if (manual) syStatus('Sincronizando…');
+  try {
+    flushSave();
+    const remote = sortKeys(await readGist() || {});
+    const local = sortKeys(JSON.parse(JSON.stringify(dataOf())));
+    const m = sortKeys(mergeData(local, remote));
+    if (!sameData(m, remote)) await gh('/gists/' + SY.cfg.gist, { method:'PATCH', body:gistBody(m) });
+    if (!sameData(m, local)) {
+      if (E || HE || BE) { SY.again = true; } else { applyData(JSON.parse(JSON.stringify(m))); if (!manual) toast('Atualizado com o outro aparelho'); }
+    }
+    SY.dirty = false; SY.cfg.last = Date.now(); saveSyCfg();
+    syStatus('Sincronizado às ' + hhmm(SY.cfg.last));
+  } catch (e) {
+    SY.dirty = true;
+    if (e.off) syStatus('Sem internet: salvo neste aparelho');
+    else if (e.status === 401) syStatus('Token recusado pelo GitHub: confira em Ajustes');
+    else if (e.status === 404) { SY.cfg.gist = null; saveSyCfg(); syStatus('O Gist sumiu. Toque em Conectar em Ajustes'); }
+    else if (e.status === 403 || e.status === 429) syStatus('GitHub pediu uma pausa. Tento de novo daqui a pouco');
+    else syStatus('Falha ao sincronizar (' + (e.status || 'erro') + ')');
+  } finally {
+    SY.busy = false;
+    if (SY.again) { SY.again = false; syncSoon(1500); }
+  }
+}
+function syncSoon(ms = 4000) { if (!SY.cfg.token || !SY.cfg.gist) return; SY.dirty = true; clearTimeout(SY.t); SY.t = setTimeout(() => syncNow(), ms); }
+
+async function syncConnect(token) {
+  token = (token || '').trim();
+  if (!token) return syStatus('Cole o token primeiro');
+  SY.cfg = { token }; syStatus('Conectando…');
+  try {
+    let gist = null;
+    for (let page = 1; page <= 5 && !gist; page++) {
+      const list = await gh('/gists?per_page=100&page=' + page);
+      gist = list.find(g => g.description === GIST_DESC && g.files?.[GIST_FILE])?.id;
+      if (list.length < 100) break;
+    }
+    if (!gist) { flushSave(); gist = (await gh('/gists', { method:'POST', body:JSON.stringify({ description:GIST_DESC, public:false, files:JSON.parse(gistBody(dataOf())).files }) })).id; }
+    SY.cfg.gist = gist; saveSyCfg();
+    await syncNow(true);
+    if (SY.cfg.gist) toast('Sincronização ligada');
+    if ($('#sy-box')) $('#sy-box').outerHTML = syncBox();
+  } catch (e) {
+    SY.cfg = {}; saveSyCfg();
+    syStatus(e.off ? 'Sem internet agora' : e.status === 401 ? 'Token inválido. Confira se copiou inteiro' : e.status === 403 || e.status === 404 ? 'Esse token não tem permissão para Gists' : 'Não consegui conectar (' + (e.status || 'erro') + ')');
+  }
+}
+function syncOff() { SY.cfg = {}; saveSyCfg(); clearTimeout(SY.t); syStatus('Salvo neste aparelho'); if ($('#sy-box')) $('#sy-box').outerHTML = syncBox(); }
+
+function syncBox() {
+  const on = !!(SY.cfg.token && SY.cfg.gist);
+  return `<div class="fld" id="sy-box"><span>Sincronização entre aparelhos</span>
+    ${on ? `<p class="hint" style="margin:0 0 6px">Ligada. Seus dados vão para um Gist secreto no seu GitHub e voltam nos outros aparelhos conectados com o mesmo token. <b id="sy-status">${esc(SY.msg || (SY.cfg.last ? 'Sincronizado às ' + hhmm(SY.cfg.last) : ''))}</b></p>
+      <div class="sw"><button type="button" class="btn" style="width:auto;border-width:1px" id="sy-now">Sincronizar agora</button><button type="button" class="btn" style="width:auto;border-width:1px" id="sy-off">Desligar neste aparelho</button></div>`
+    : `<p class="hint" style="margin:0 0 6px">Grátis e sem servidor que “dorme”: o Rumo guarda uma cópia num Gist secreto do seu GitHub. 1) Crie um token em <a href="https://github.com/settings/tokens/new?scopes=gist&description=Rumo" target="_blank" rel="noopener">github.com/settings/tokens</a> marcando só <b>gist</b> (em Expiration, escolha <b>No expiration</b>). 2) Cole aqui e toque em Conectar. 3) Faça o mesmo em cada aparelho.</p>
+      <input id="sy-token" class="in" type="password" autocomplete="off" spellcheck="false" placeholder="ghp_…">
+      <div><button type="button" class="btn" id="sy-go" style="margin-top:8px">Conectar</button> <b id="sy-status" class="hint">${esc(SY.msg && !on ? SY.msg : '')}</b></div>`}</div>`;
+}
+addEventListener('online', () => syncSoon(500));
+setInterval(() => { if (!document.hidden) syncNow(); }, 90000);
 
 /* ================= domínio: tarefas ================= */
 const boardsSorted = () => Object.values(S.boards).sort((a, b) => (a.order || 0) - (b.order || 0));
@@ -572,7 +725,8 @@ function vWelcome() {
   return `<div class="welcome"><h1>Seu rumo, sua semana.</h1>
     <p>Organize trabalho e vida em quadros, priorize pelo que dá mais resultado com menos esforço e transforme a semana num jogo.</p>
     <ul><li><b>Quadros</b> no estilo Trello, com colunas que você define</li><li><b>Lista</b> tipo backlog do Jira, com códigos como TRB-12</li><li><b>Matriz</b> impacto × esforço para achar vitórias rápidas</li><li><b>Hábitos</b> diários com sequência e relatório</li><li><b>Semana</b> com XP, níveis, desafios e conquistas</li></ul>
-    <div class="acts"><button type="button" class="primary" data-act="starter">Criar quadros Trabalho e Vida</button><button type="button" class="btn" data-act="blank">Começar do zero</button></div></div>`;
+    <div class="acts"><button type="button" class="primary" data-act="starter">Criar quadros Trabalho e Vida</button><button type="button" class="btn" data-act="blank">Começar do zero</button></div>
+    <p class="hint" style="margin-top:14px">Já usa o Rumo em outro aparelho? <a href="#" data-act="welsync">Conecte a sincronização</a> antes de criar quadros.</p></div>`;
 }
 
 /* ================= folhas (diálogos) ================= */
@@ -726,12 +880,71 @@ function openSettings() {
     <div class="fld"><span>Cartões</span>${seg('st-dense', ['false', 'true'], String(!!p.dense), ['Confortáveis', 'Compactos']).replace(/<b>(true|false)<\/b>/g, '')}</div>
     <div class="two"><label class="fld"><span>Meta de XP por semana</span><input id="st-goal" class="in" type="number" min="50" step="10" inputmode="numeric" value="${p.goal}"></label>
       <div class="fld"><span>XP nos cartões</span>${seg('st-xp', ['true', 'false'], String(!!p.showXp), ['Mostrar', 'Ocultar']).replace(/<b>(true|false)<\/b>/g, '')}</div></div>
-    <div class="fld"><span>Backup</span><p class="hint" style="margin:0 0 6px">Seus dados ficam só neste aparelho. Baixe um backup de vez em quando ou use-o para levar tudo para outro aparelho.</p>
+    ${syncBox()}
+    ${trelloBox()}
+    <div class="fld"><span>Backup</span><p class="hint" style="margin:0 0 6px">${SY.cfg.token ? 'Além da sincronização, vale' : 'Seus dados ficam só neste aparelho. Vale'} baixar um backup de vez em quando.</p>
       <div class="sw"><button type="button" class="btn" style="width:auto;border-width:1px" id="st-exp">Baixar backup</button><button type="button" class="btn" style="width:auto;border-width:1px" id="st-copy">Copiar backup</button><label class="btn" style="display:inline-flex;align-items:center;cursor:pointer">Restaurar arquivo<input type="file" id="st-file" accept="application/json,.json" hidden></label></div>
       <textarea id="st-paste" class="in" rows="3" placeholder="…ou cole aqui o texto de um backup e toque em Restaurar texto" style="margin-top:8px"></textarea>
       <div><button type="button" class="btn" id="st-imp" style="margin-top:8px">Restaurar texto</button></div></div>
     <p class="hint" style="margin-top:12px">Dica de digitação rápida: “Comprar presente #casa !4 ~2” cria a tarefa com tag casa, impacto 4 e esforço 2.</p>
   </div>`);
+}
+/* ---- importar do Trello (arquivo JSON exportado pelo próprio Trello) ---- */
+function trelloBox() {
+  const bs = boardsSorted(); if (!bs.length) return '';
+  const def = (bs.find(b => /trabalh/i.test(b.name)) || curBoard() || bs[0]).id;
+  return `<div class="fld"><span>Importar do Trello</span>
+    <p class="hint" style="margin:0 0 6px">No Trello, abra o quadro → menu <b>…</b> → <b>Imprimir, exportar e compartilhar</b> → <b>Exportar como JSON</b>. No celular, dá para abrir o endereço do quadro com <b>.json</b> no fim. Listas viram colunas, etiquetas Alta/Média/Baixa viram impacto e as outras viram tags. Importar de novo só traz os cartões novos.</p>
+    <label class="fld" style="margin:0 0 8px"><span>Para o quadro</span><select id="tr-board" class="in">${bs.map(b => `<option value="${esc(b.id)}" ${b.id === def ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
+    <div class="sw"><label class="btn" style="display:inline-flex;align-items:center;cursor:pointer">Escolher arquivo .json<input type="file" id="tr-file" accept="application/json,.json" hidden></label></div>
+    <textarea id="tr-paste" class="in" rows="2" placeholder="…ou cole aqui o JSON do quadro" style="margin-top:8px"></textarea>
+    <div><button type="button" class="btn" id="tr-go" style="margin-top:8px">Importar texto</button></div></div>`;
+}
+const fold = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const COL_SYN = [['a fazer', 'to do', 'todo', 'fazer', 'pendente'], ['em andamento', 'em desenvolvimento', 'fazendo', 'doing', 'em progresso', 'in progress'],
+  ['feito', 'feitos', 'concluido', 'concluidos', 'done', 'pronto', 'finalizado'], ['backlog', 'ideias']];
+const sameCol = (a, b) => { a = fold(a); b = fold(b); return a === b || COL_SYN.some(g => g.includes(a) && g.includes(b)); };
+const DONE_RE = /^(feito|feitos|concluid[oa]s?|done|pronto|finalizad[oa]s?)$/;
+const IMP_LABEL = { urgente:5, critica:5, alta:4, high:4, media:3, medium:3, baixa:2, low:2 };
+function trelloImport(txt, boardId) {
+  let d;
+  try { d = JSON.parse(txt); if (!d || !Array.isArray(d.cards) || !Array.isArray(d.lists)) throw 0; }
+  catch { return toast('Isso não parece o JSON de um quadro do Trello'); }
+  const orig = S.boards[boardId] || curBoard(); if (!orig) return;
+  const b = clone(orig);
+  const have = new Set(Object.values(S.tasks).filter(t => t.trello).map(t => t.trello));
+  const lists = d.lists.filter(l => !l.closed).sort((x, y) => (x.pos || 0) - (y.pos || 0));
+  const colOf = {}; let prev = -1;
+  for (const l of lists) {
+    let c = b.cols.find(c => sameCol(c.name, l.name));
+    if (!c) {   // coluna nova entra logo depois da anterior, na ordem do Trello
+      c = { id:rid(), name:String(l.name).slice(0, 40), done:DONE_RE.test(fold(l.name)) };
+      b.cols.splice(c.done ? b.cols.length : prev + 1, 0, c);
+    }
+    prev = b.cols.indexOf(c); colOf[l.id] = c.id;
+  }
+  const checks = {};
+  for (const cl of d.checklists || []) (checks[cl.idCard] ||= []).push(...(cl.checkItems || []).sort((x, y) => (x.pos || 0) - (y.pos || 0)).map(i => ({ t:String(i.name), d:i.state === 'complete' })));
+  const labelsById = Object.fromEntries((d.labels || []).map(l => [l.id, l]));
+  const cards = d.cards.filter(c => !c.closed && colOf[c.idList] && !have.has(c.id))
+    .sort((x, y) => lists.findIndex(l => l.id === x.idList) - lists.findIndex(l => l.id === y.idList) || (x.pos || 0) - (y.pos || 0));
+  const base = Math.max(0, ...Object.values(S.tasks).map(t => t.order || 0));
+  const added = [];
+  cards.forEach((c, i) => {
+    const labels = (c.labels && c.labels.length ? c.labels : (c.idLabels || []).map(id => labelsById[id]).filter(Boolean)).map(l => l.name || '').filter(Boolean);
+    const imps = [], tags = [];
+    for (const n of labels) { const k = fold(n); if (IMP_LABEL[k]) imps.push(IMP_LABEL[k]); else tags.push(k.replace(/\s+/g, '-')); }
+    const impact = imps.length ? Math.max(...imps) : 3;
+    b.seq = (b.seq || 0) + 1;
+    const due = c.due ? dk(Date.parse(c.due)) : '';
+    added.push(normTask({ id:rid() + i, board:b.id, col:colOf[c.idList], title:String(c.name || 'Sem título').slice(0, 300), impact, effort:3, tags:[...new Set(tags)],
+      checks:checks[c.id] || [], notes:String(c.desc || ''), due, order:base + i + 1, num:b.seq, created:Date.parse(c.dateLastActivity) || Date.now(), trello:c.id }));
+  });
+  if (!added.length) return toast(cards.length === 0 && have.size ? 'Nada novo: esses cartões já foram importados' : 'Nenhum cartão aberto encontrado');
+  // cartões que chegam em coluna concluída ficam concluídos, mas sem XP: não inventamos histórico
+  S.boards[b.id] = b; added.forEach(t => S.tasks[t.id] = t);
+  S.ui.board = b.id; save(); closeSheet(); go('quadro');
+  toast(`${added.length} cartões importados do Trello`, () => { added.forEach(t => delete S.tasks[t.id]); S.boards[orig.id] = orig; save(); render(); });
 }
 const backupText = () => JSON.stringify({ app:'rumo', v:1, exported:new Date().toISOString(), boards:S.boards, tasks:S.tasks, habits:S.habits, profile:S.profile }, null, 1);
 function restore(txt) {
@@ -908,6 +1121,7 @@ view.addEventListener('click', e => {
   const act = el.closest('[data-act]')?.dataset.act;
   if (act === 'starter') return starter();
   if (act === 'blank') { S.started = true; save(); return openBoard(); }
+  if (act === 'welsync') { e.preventDefault(); openSettings(); return setTimeout(() => $('#sy-box')?.scrollIntoView({ block:'center' }), 50); }
   if (act === 'addcol') { const b = curBoard(); BE = { ...clone(b), isNew:false }; BE.cols.push({ id:rid(), name:'Nova coluna', done:false }); const last = BE.cols.at(-1).id; drawBoardSheet('ce-' + last); return; }
   if (act === 'colmenu') { const b = curBoard(); BE = { ...clone(b), isNew:false }; return drawBoardSheet('ce-' + el.closest('.col').dataset.c); }
   if (act === 'hnew') return openHabit();
@@ -1014,6 +1228,10 @@ $('#sheet').addEventListener('click', e => {
   }
   if (el.closest('#st-copy')) { navigator.clipboard?.writeText(backupText()).then(() => toast('Backup copiado'), () => toast('Não foi possível copiar')); return; }
   if (el.closest('#st-imp')) return restore($('#st-paste').value);
+  if (el.closest('#sy-go')) return syncConnect($('#sy-token').value);
+  if (el.closest('#sy-now')) return syncNow(true);
+  if (el.closest('#sy-off')) return syncOff();
+  if (el.closest('#tr-go')) return trelloImport($('#tr-paste').value, $('#tr-board').value);
 });
 dlg.addEventListener('input', e => {
   const el = e.target;
@@ -1054,6 +1272,7 @@ dlg.addEventListener('change', e => {
   if (BE && el.id === 'be-px') { BE.imgPx = el.checked; }
   if (el.id === 'st-goal') { S.profile.goal = Math.max(50, +el.value || 300); save(); render(); }
   if (el.id === 'st-file' && el.files[0]) { el.files[0].text().then(restore); }
+  if (el.id === 'tr-file' && el.files[0]) { el.files[0].text().then(txt => trelloImport(txt, $('#tr-board').value)); }
   if (BE && el.id === 'be-img' && el.files[0]) { shrinkImage(el.files[0]).then(d => { if (BE) { BE.img = d; drawBoardSheet(); } }, () => toast('Não consegui abrir essa imagem')); }
 });
 dlg.addEventListener('keydown', e => {
@@ -1077,12 +1296,13 @@ dlg.addEventListener('submit', e => {
 addEventListener('hashchange', () => { const v = location.hash.slice(1); if (['quadro','lista','matriz','habitos','semana'].includes(v) && v !== S.ui.view) { S.ui.view = v; render(); } });
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', render);
 addEventListener('storage', e => { if (e.key === KEY) { load(); render(); } });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); }); // vira o dia / semana
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); syncNow(); } else if (SY.dirty || saveT) { flushSave(); syncNow(); } }); // vira o dia / semana
 load();
 { const h = location.hash.slice(1); if (['quadro','lista','matriz','habitos','semana'].includes(h)) S.ui.view = h; }
 $('#q').value = S.ui.q || '';
 draw();
-setSync(S.started ? 'Salvo neste aparelho' : '');
+setSync(SY.cfg.token ? (SY.cfg.last ? 'Sincronizado às ' + hhmm(SY.cfg.last) : 'Sincronização ligada') : S.started ? 'Salvo neste aparelho' : '');
+syncNow();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 navigator.storage?.persist?.().catch(() => {});
 }

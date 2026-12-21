@@ -12,6 +12,8 @@ Funciona no navegador do notebook e vira app no celular (PWA). Não depende de n
 - **Hábitos** diários com meta (ex.: 2000 ml de água), sequência de dias, faixa da semana e relatório semanal.
 - **Semana gamificada**: XP por tarefa e hábito, níveis, desafios semanais, conquistas, foco da semana e um **jardim em pixel que cresce** com o XP até florescer quando você bate a meta.
 - **Personalização**: cor e fundo de cada quadro (grama em pixel, paisagem solarpunk pixelizada ou sua própria imagem), cor de destaque, claro/escuro, cartões compactos, meta semanal.
+- **Sincronização** entre celular e notebook por um Gist secreto no seu GitHub (grátis, sem servidor que pausa).
+- **Importar do Trello**: lê o JSON exportado do quadro; listas viram colunas, etiquetas Alta/Média/Baixa viram impacto e as outras viram tags.
 - Digitação rápida: `Comprar presente #casa !4 ~2` cria a tarefa com tag `casa`, impacto 4 e esforço 2.
 
 ## Rodar no computador
@@ -31,8 +33,23 @@ Abra o endereço no celular e escolha **Adicionar à tela de início** (Safari) 
 
 ## Seus dados
 
-Ficam **no próprio aparelho** (localStorage do navegador). Em **Ajustes → Backup** dá para baixar, copiar ou restaurar um arquivo JSON; use isso para levar tudo de um aparelho para outro.
-Sincronização automática entre celular e notebook é o próximo passo (ver abaixo).
+Ficam **no próprio aparelho** (localStorage do navegador). Em **Ajustes → Backup** dá para baixar, copiar ou restaurar um arquivo JSON.
+
+### Sincronização
+
+O Rumo guarda uma cópia num **Gist secreto** do seu próprio GitHub (arquivo `rumo.json`, descrição `rumo-sync`). Não há servidor nem banco de dados para manter, então nada é pausado por falta de uso, como acontece no plano grátis do Supabase depois de 7 dias.
+
+1. Crie um token em <https://github.com/settings/tokens/new?scopes=gist&description=Rumo> marcando **só** o escopo `gist`. Em *Expiration*, escolha *No expiration*, ou anote a data para trocar o token antes que ele vença.
+2. No Rumo: **Ajustes → Sincronização entre aparelhos**, cole o token e toque em **Conectar**.
+3. Repita no outro aparelho com o mesmo token. Num aparelho novo, conecte **antes** de criar quadros.
+
+A mesclagem é feita item por item: vence a alteração mais recente de cada tarefa, quadro ou hábito, e exclusões também são levadas de um aparelho para o outro. Ela roda ao abrir o app, ao voltar para ele, uns segundos depois de cada mudança e a cada 1,5 min com o app aberto. Sem internet, tudo continua salvo no aparelho e sobe depois.
+O token fica só no navegador de cada aparelho. Ele dá acesso apenas aos seus Gists; se ele vazar, basta apagá-lo no GitHub. As imagens de fundo dos quadros não são sincronizadas.
+
+### Trazer cartões do Trello
+
+No Trello, abra o quadro e vá em **menu … → Imprimir, exportar e compartilhar → Exportar como JSON**. No celular, também dá para abrir o endereço do quadro com `.json` no fim. Depois, no Rumo, vá em **Ajustes → Importar do Trello**, escolha o quadro de destino e o arquivo, ou cole o texto.
+Listas com o mesmo nome (ou equivalente: *Em desenvolvimento* → *Em andamento*) vão para a coluna existente; as outras viram colunas novas. Cartões arquivados ficam de fora, e importar de novo traz só os cartões novos. Cartões que já estavam em *Feito* entram concluídos, mas sem XP.
 
 ## Arquivos
 
@@ -47,6 +64,5 @@ Sincronização automática entre celular e notebook é o próximo passo (ver ab
 
 ## Próximos passos possíveis
 
-- Sincronizar entre aparelhos (por exemplo com Supabase, que tem plano grátis).
 - Timer de foco (pomodoro) que dá XP.
 - Lembretes de hábitos.
