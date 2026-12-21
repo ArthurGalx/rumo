@@ -14,6 +14,7 @@ Funciona no navegador do notebook e vira app no celular (PWA). Não depende de n
 - **Novo cartão direto no quadro**: nome em cima e as propriedades logo abaixo. A barra lateral pode ser escondida.
 - **Matriz impacto × esforço**: vitórias rápidas, grandes apostas, pequenas tarefas e repensar.
 - **Hábitos** diários com meta (ex.: 2000 ml de água), sequência de dias, faixa da semana e relatório semanal.
+- **Metas** do ano, de 5 e de 10 anos. Metas do ano por tema ou prioridade, com status (ainda não, tentando, feita) e barra de progresso. Metas longas guardam as versões antigas quando você reescreve. Tarefas e hábitos podem ser ligados a uma meta. Guia de revisão anual e botão para trazer o que ficou para o ano seguinte. Importa a planilha de metas em CSV (colunas Objetivo, Prioridade, Tema, Feito?, Tentando).
 - **Subtarefas** como no Jira: divida uma tarefa em subtarefas na página dela. Cada subtarefa é um cartão próprio, com status, e a principal mostra uma barra de conclusão. Dá para esconder as subtarefas do quadro em "Mostrar nos cartões".
 - **Semana gamificada**: XP por tarefa e hábito, níveis, desafios semanais, conquistas, foco da semana e um **jardim em pixel que cresce** com o XP até florescer quando você bate a meta.
 - **Personalização**: cor e fundo de cada quadro (grama em pixel, paisagem solarpunk pixelizada ou sua própria imagem), cor de destaque, claro/escuro, cartões compactos, meta semanal.

@@ -62,18 +62,19 @@ const DEF = { mode:'auto', acc:'#b5533c', dense:false, goal:300 };
 // o que aparece no rodapé do cartão (personalizável)
 const CARDF = [['tags', 'Tags'], ['imp', 'Impacto'], ['eff', 'Esforço'], ['due', 'Prazo'], ['ck', 'Checklist'], ['sub', 'Barra das subtarefas'], ['subc', 'Subtarefas como cartões'], ['key', 'Código (TRB-12)'], ['xp', 'XP']];
 const CARD_DEF = { tags:true, imp:true, eff:true, due:true, ck:true, sub:true, subc:true, key:false, xp:false };
+const HOMEV = ['semana', 'habitos', 'metas'];
 const cardOpt = () => ({ ...CARD_DEF, ...(S.profile.card || {}) });
 const KEY = 'rumo.v1', UIKEY = 'rumo.ui';
 const HABIT_XP = 8;
 
 /* ================= estado ================= */
-const S = { boards:{}, tasks:{}, habits:{}, profile:{...DEF}, del:{},
+const S = { boards:{}, tasks:{}, habits:{}, goals:{}, profile:{...DEF}, del:{},
   ui:{ board:null, view:'quadro', sorts:null, q:'', tag:'', all:false, hideDone:true, hday:null } };
 
 function load() {
   try {
     const d = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (d) { S.boards = d.boards || {}; S.tasks = d.tasks || {}; S.habits = d.habits || {}; S.profile = {...DEF, ...(d.profile || {})}; S.del = d.del || {}; }
+    if (d) { S.boards = d.boards || {}; S.tasks = d.tasks || {}; S.habits = d.habits || {}; S.goals = d.goals || {}; S.profile = {...DEF, ...(d.profile || {})}; S.del = d.del || {}; }
     S.started = !!d;
   } catch { S.started = false; }
   try { Object.assign(S.ui, JSON.parse(localStorage.getItem(UIKEY) || '{}')); } catch {}
@@ -85,7 +86,7 @@ function load() {
 /* Cada item guarda "upd" (quando mudou pela última vez) e cada exclusão vira uma marca em S.del.
    Assim dois aparelhos podem ser mesclados item a item. As marcas são postas aqui, na hora de
    salvar, comparando com a última versão salva: nenhum ponto do código precisa lembrar disso. */
-const KINDS = ['boards', 'tasks', 'habits'];
+const KINDS = ['boards', 'tasks', 'habits', 'goals'];
 let SNAP = null;
 const bare = o => { const { upd, ...r } = o; return JSON.stringify(r); };
 function snap() {
@@ -102,7 +103,7 @@ function stamp() {
   if (SNAP.profile !== bare(S.profile)) { S.profile.upd = now; n++; }
   snap(); return n;
 }
-const dataOf = () => ({ boards:S.boards, tasks:S.tasks, habits:S.habits, profile:S.profile, del:S.del });
+const dataOf = () => ({ boards:S.boards, tasks:S.tasks, habits:S.habits, goals:S.goals, profile:S.profile, del:S.del });
 function persist() {
   const n = stamp();
   try { localStorage.setItem(KEY, JSON.stringify({ v:1, ...dataOf(), saved:Date.now() })); return n; }
@@ -127,6 +128,7 @@ function normTask(t) {
 const putTask = t => { S.tasks[t.id] = t; save(); render(); };
 const putBoard = b => { S.boards[b.id] = b; save(); render(); };
 const putHabit = h => { S.habits[h.id] = h; save(); render(); };
+const putGoal = g => { S.goals[g.id] = g; save(); render(); };
 
 /* ================= sincronização (Gist privado no GitHub) ================= */
 // O token fica só no localStorage deste aparelho. O GitHub guarda um arquivo rumo.json num Gist secreto.
@@ -183,9 +185,9 @@ const sameData = (a, b) => KINDS.every(k => JSON.stringify(a[k] || {}) === JSON.
 const sortKeys = o => { if (Array.isArray(o)) return o.map(sortKeys); if (o && typeof o === 'object') { const r = {}; for (const k of Object.keys(o).sort()) r[k] = sortKeys(o[k]); return r; } return o; };
 
 function applyData(m) {
-  S.boards = m.boards; S.tasks = m.tasks; S.habits = m.habits; S.profile = { ...DEF, ...m.profile }; S.del = m.del;
+  S.boards = m.boards; S.tasks = m.tasks; S.habits = m.habits; S.goals = m.goals || {}; S.profile = { ...DEF, ...m.profile }; S.del = m.del;
   Object.values(S.tasks).forEach(normTask);
-  if (Object.keys(S.boards).length || Object.keys(S.tasks).length || Object.keys(S.habits).length) S.started = true;
+  if (Object.keys(S.boards).length || Object.keys(S.tasks).length || Object.keys(S.habits).length || Object.keys(S.goals).length) S.started = true;
   if (S.ui.board && !S.boards[S.ui.board]) S.ui.board = null;
   snap();
   try { localStorage.setItem(KEY, JSON.stringify({ v:1, ...dataOf(), saved:Date.now() })); } catch {}
@@ -413,7 +415,7 @@ function matches(t) {
 const kidsOf = t => Object.values(S.tasks).filter(x => x.parent === t.id).sort((a, b) => (a.created || 0) - (b.created || 0) || (a.num || 0) - (b.num || 0));
 const parentOf = t => (t.parent && S.tasks[t.parent]) || null;
 function kidProg(t) { const k = kidsOf(t); return { n:k.length, d:k.filter(isDone).length }; }
-const sbar = (d, n) => `<span class="sbar" title="${d} de ${n} subtarefas concluídas"><i style="width:${n ? d / n * 100 : 0}%"></i></span><b class="sbn">${d}/${n}</b>`;
+const sbar = (d, n, w = 'subtarefas concluídas') => `<span class="sbar" title="${d} de ${n} ${w}"><i style="width:${n ? d / n * 100 : 0}%"></i></span><b class="sbn">${d}/${n}</b>`;
 function colTasks(b, c) {
   const subc = cardOpt().subc;
   const l = Object.values(S.tasks).filter(t => t.board === b.id && t.col === c.id && (subc || !parentOf(t)) && matches(t));
@@ -589,7 +591,8 @@ function stats() {
   const done = Object.values(S.tasks).filter(t => t.doneAt);
   const hs = habitsSorted();
   const weeks = {};
-  const W = k => weeks[k] || (weeks[k] = { tasks:[], hxp:0, hdays:new Set(), perfect:0 });
+  const W = k => weeks[k] || (weeks[k] = { tasks:[], hxp:0, gxp:0, hdays:new Set(), perfect:0 });
+  for (const g of Object.values(S.goals)) if (g.doneAt && g.xp) W(weekStart(g.doneAt)).gxp += g.xp;
   for (const t of done) W(weekStart(t.doneAt)).tasks.push(t);
   // hábitos: XP por dia cumprido e dias perfeitos
   const dayDone = {}; // key -> {sched, done}
@@ -607,7 +610,7 @@ function stats() {
   for (const [k, w] of Object.entries(weeks)) {
     w.qs = quests(w.tasks, [...w.hdays], w.perfect);
     w.bonus = w.qs.filter(q => q.ok).reduce((s, q) => s + q.xp, 0);
-    w.xp = w.tasks.reduce((s, t) => s + (t.xp || 0), 0) + w.hxp + w.bonus;
+    w.xp = w.tasks.reduce((s, t) => s + (t.xp || 0), 0) + w.hxp + (w.gxp || 0) + w.bonus;
     total += w.xp;
     if (w.xp >= S.profile.goal) weeksHit++;
   }
@@ -677,7 +680,7 @@ function applyTheme() {
   body.classList.toggle('noside', !!S.ui.noside);
   body.style.setProperty('--acc', p.acc);
   body.style.setProperty('--acc-ink', lum(p.acc) > .45 ? '#16171b' : '#ffffff');
-  const b = curBoard(), view = S.ui.view, home = view === 'semana' || view === 'habitos';
+  const b = curBoard(), view = S.ui.view, home = HOMEV.includes(view);
   const key = home ? (p.homeBg || 'bosque') : b?.bg, th = thOf(key);
   let mode = home ? (p.homeMode || 'cor') : (b?.bgMode || 'cor');
   const img = mode === 'imagem' && !home ? getImg(b.id) : null;
@@ -738,7 +741,7 @@ function draw() {
   const v = S.ui.view;
   view.className = v === 'quadro' && b ? 'board' : '';
   view.innerHTML = !Object.keys(S.boards).length && !S.started ? vWelcome()
-    : v === 'lista' ? vList() : v === 'matriz' ? vMatrix() : v === 'semana' ? vWeek() : v === 'habitos' ? vHabits() : vBoard();
+    : v === 'lista' ? vList() : v === 'matriz' ? vMatrix() : v === 'semana' ? vWeek() : v === 'habitos' ? vHabits() : v === 'metas' ? vGoals() : vBoard();
   if ($('#cols') && scr.x != null) $('#cols').scrollLeft = scr.x;
   if ($('#tblw') && scr.tx) $('#tblw').scrollLeft = scr.tx;
   placeLMenu();
@@ -756,28 +759,29 @@ function drawSide() {
   $('#boards').innerHTML = boardsSorted().map(b => {
     const n = Object.values(S.tasks).filter(t => t.board === b.id && !isDone(t)).length;
     const bg = thOf(b.bg).field;
-    return `<button type="button" data-b="${esc(b.id)}" aria-current="${b.id === cur && S.ui.view !== 'semana' && S.ui.view !== 'habitos'}"><span class="dot" style="background:${bg}"></span><span class="nm">${esc(b.name)}</span><span class="ct">${n}</span></button>`;
-  }).join('') + `<button type="button" data-v="habitos" aria-current="${S.ui.view === 'habitos'}"><span class="dot" style="background:${HC[1]}"></span><span class="nm">Hábitos</span><span class="ct">${habitsSorted().filter(h => periodic(h) ? !pdone(h, Date.now()) : sched(h, Date.now()) && !hdone(h, dk(Date.now()))).length}</span></button>`;
+    return `<button type="button" data-b="${esc(b.id)}" aria-current="${b.id === cur && !HOMEV.includes(S.ui.view)}"><span class="dot" style="background:${bg}"></span><span class="nm">${esc(b.name)}</span><span class="ct">${n}</span></button>`;
+  }).join('') + `<button type="button" data-v="habitos" aria-current="${S.ui.view === 'habitos'}"><span class="dot" style="background:${HC[1]}"></span><span class="nm">Hábitos</span><span class="ct">${habitsSorted().filter(h => periodic(h) ? !pdone(h, Date.now()) : sched(h, Date.now()) && !hdone(h, dk(Date.now()))).length}</span></button>`
+    + `<button type="button" data-v="metas" aria-current="${S.ui.view === 'metas'}"><span class="dot" style="background:#c99a3a"></span><span class="nm">Metas</span><span class="ct">${goalsOf('ano', thisYear()).filter(g => g.st !== 'feita').length || ''}</span></button>`;
 }
 function drawTop() {
   const v = S.ui.view, b = curBoard(), st = stats();
-  $('#bname').textContent = v === 'semana' ? 'Sua semana' : v === 'habitos' ? 'Hábitos' : (b?.name || 'Rumo');
+  $('#bname').textContent = v === 'semana' ? 'Sua semana' : v === 'habitos' ? 'Hábitos' : v === 'metas' ? 'Metas' : (b?.name || 'Rumo');
   document.querySelectorAll('#tabs button,#bnav button[data-v]').forEach(x => x.setAttribute('aria-current', x.dataset.v === v));
   $('#lvchip').innerHTML = `${ic('trophy')}Nv ${st.level}`;
   const showSort = v === 'quadro' || v === 'lista', n = sorts().length;
-  $('.sortw').hidden = !showSort; if (!showSort) closePop();
+  $('#sort').parentElement.hidden = !showSort; if (!showSort) closePop();
   $('#sortlbl').textContent = sortSummary();
   $('#sort').title = 'Ordenar e exibir: ' + sortSummary();
   $('#sort').dataset.n = n || '';
   if (!$('#sortpop').hidden) drawPop();
-  $('.search').hidden = v === 'semana' || v === 'habitos';
+  $('.search').hidden = HOMEV.includes(v);
   const fl = showSort || v === 'matriz' ? filters() : [];
   $('.filtw').hidden = !(showSort || v === 'matriz'); if ($('.filtw').hidden) closeFilt();
   const nOn = fl.filter(r => NOVAL.includes(r.op) || (r.v != null && r.v !== '')).length;
   $('#filt').dataset.n = nOn || ''; $('#filt span').textContent = nOn ? `Filtros (${nOn})` : 'Filtrar';
   $('#tagbar').innerHTML = fl.map((r, i) => !NOVAL.includes(r.op) && (r.v == null || r.v === '') ? '' : `<span class="fpill"><button type="button" data-fpo>${esc(fDesc(r))}</button><button type="button" data-fpx="${i}" aria-label="Tirar filtro">✕</button></span>`).join('');
   if (!$('#filtpop').hidden && !$('#filtpop').contains(document.activeElement)) drawFilt();
-  $('#add span').textContent = v === 'habitos' ? 'Hábito' : 'Tarefa';
+  $('#add span').textContent = v === 'habitos' ? 'Hábito' : v === 'metas' ? 'Meta' : 'Tarefa';
 }
 
 function cardHtml(t) {
@@ -989,6 +993,7 @@ function vWeek() {
       <div class="side3"><div class="streak">${ring((st.total - st.from) / (st.to - st.from), st.level, 52)}<div><b style="font-size:19px">${lvlName(st.level)}</b><small>${st.total} XP · faltam ${st.to - st.total}</small></div></div>
         <div class="streak">${sp('sun', 3)}<div><b>${st.streak}</b><small>dia${st.streak === 1 ? '' : 's'} seguido${st.streak === 1 ? '' : 's'} · recorde ${st.best}</small></div></div></div>
     </section>
+    ${(() => { const l = goalsOf('ano', thisYear()); if (!l.length) return ''; const d = l.filter(g => g.st === 'feita').length; return `<button type="button" class="wmeta" data-gogo="metas"><b>Metas de ${thisYear()}</b>${sbar(d, l.length)}<small>${d} de ${l.length} feitas · ver metas ›</small></button>`; })()}
     <section class="days"><h2>XP por dia<small>meta diária ≈ ${Math.round(goal / 5)} XP</small></h2>
       <div class="dbars">${st.daysXp.map((x, i) => `<div class="dbar${i === today ? ' today' : ''}"><span class="v">${x || ''}</span><div class="b" style="height:${Math.max(4, x / mx * 100)}%"><i style="height:${x ? 100 : 0}%"></i></div><small>${DSEM[i]}</small></div>`).join('')}</div></section>
     <section class="balance"><h2>Equilíbrio da semana</h2>
@@ -1095,7 +1100,7 @@ function closeSheet() {
   const fn = sheetClose; sheetClose = null; s.hidden = true; s.querySelector('.dlg').innerHTML = '';
   if (fn) fn();
 }
-const seg = (id, vals, cur, labels) => `<div class="seg${vals.length === 3 ? ' s3' : vals.length === 2 ? ' s2' : ''}" id="${id}" role="group">${vals.map((v, i) => `<button type="button" data-v="${v}" aria-pressed="${String(v) === String(cur)}">${labels ? `<b>${v}</b><small>${labels[i]}</small>` : `<b>${v}</b>`}</button>`).join('')}</div>`;
+const seg = (id, vals, cur, labels) => `<div class="seg${vals.length === 3 ? ' s3' : vals.length === 2 ? ' s2' : vals.length === 4 ? ' s4' : ''}" id="${id}" role="group">${vals.map((v, i) => `<button type="button" data-v="${v}" aria-pressed="${String(v) === String(cur)}">${labels ? `<b>${v}</b><small>${labels[i]}</small>` : `<b>${v}</b>`}</button>`).join('')}</div>`;
 // botões só com texto (sem número em cima): o texto nunca some no celular
 const segT = (id, vals, cur, labels) => seg(id, vals, cur, labels).replace(/<b>[^<]*<\/b><small>([^<]*)<\/small>/g, '<span class="lb">$1</span>');
 const swatches = (id, list, cur) => `<div class="sw" id="${id}">${list.map(([v, c, n]) => `<button type="button" data-v="${v}" aria-pressed="${v === cur}" style="background:${c || v}" aria-label="${n || c}" title="${n || c}"></button>`).join('')}</div>`;
@@ -1161,6 +1166,7 @@ function drawProps() {
     ...(kidsOf(t).length || E.isNew ? [] : [prow('↑', 'Tarefa principal', parentOf(t)
       ? `<button type="button" class="plink" data-subopen="${esc(t.parent)}"><span class="key">${esc(keyOf(parentOf(t)))}</span> ${esc(parentOf(t).title)}</button><button type="button" class="ib sm" id="ed-unpar" aria-label="Tirar da tarefa principal" title="Tirar da tarefa principal">${ic('x')}</button>`
       : `<select id="ed-par" class="pin"><option value="">Nenhuma (tarefa solta)</option>${Object.values(S.tasks).filter(x => x.board === t.board && x.id !== t.id && !x.parent && !isDone(x)).sort((a, c) => (a.num || 0) - (c.num || 0)).map(x => `<option value="${esc(x.id)}">${esc(keyOf(x))} · ${esc(x.title.slice(0, 60))}</option>`).join('')}</select>`)]),
+    ...(Object.keys(S.goals).length ? [prow('◎', 'Meta', goalSelect('ed-goal', t.goal))] : []),
     prow('✿', 'Foco da semana', `<label class="pchk"><input type="checkbox" id="ed-focus" ${t.focus ? 'checked' : ''}> +5 XP</label>`),
     ...fieldsOf(b).map(f => prow(FICON[f.type] || '#', f.name, fieldInput(t, f), f.id) + (E.fedit === f.id ? `<div class="fedit">
       <input class="pin" id="fe-name" value="${esc(f.name)}" aria-label="Nome do campo">
@@ -1323,6 +1329,7 @@ function openHabit(id, preset) {
       <label class="fld"><span>Unidade (opcional)</span><input id="he-unit" class="in" value="${esc(h.unit)}" placeholder="ml, min, páginas"></label></div>
     <label class="fld"><span>Quanto soma cada toque no +</span><input id="he-step" class="in" type="number" min="1" inputmode="numeric" value="${h.step || 1}"></label>
     <div class="fld" id="he-daysf" ${periodic(h) ? 'hidden' : ''}><span>Dias da semana</span><div class="seg" style="grid-template-columns:repeat(7,minmax(0,1fr))" id="he-days">${DSEM.map((d, i) => `<button type="button" data-v="${i}" aria-pressed="${h.days.includes(i)}"><b style="font-size:14px">${d}</b></button>`).join('')}</div></div>
+    ${Object.keys(S.goals).length ? `<label class="fld"><span>Meta (opcional)</span>${goalSelect('he-goal', h.goal).replace('class="pin"', 'class="in"')}</label>` : ''}
     <div class="fld"><span>Ícone</span><div class="icons" id="he-icon">${(window.PX ? PX.names : []).filter(n => n !== 'seed').map(n => `<button type="button" data-v="${n}" aria-pressed="${(h.icon || 'leaf') === n}" aria-label="${n}">${sp(n, 2)}</button>`).join('')}</div></div>
     <div class="fld"><span>Cor</span>${swatches('he-color', HC.map(c => [c, c, c]), h.color)}</div>
     ${isNew ? '' : `<label class="fld"><span>Registro de ${fmtD(parseDk(key))}</span><input id="he-val" class="in" type="number" min="0" inputmode="numeric" value="${hval(h, key)}" data-key="${key}"></label>
@@ -1420,17 +1427,182 @@ function trelloImport(txt, boardId) {
   S.ui.board = b.id; save(); closeSheet(); go('quadro');
   toast(`${added.length} cartões importados do Trello`, () => { added.forEach(t => delete S.tasks[t.id]); S.boards[orig.id] = orig; save(); render(); });
 }
-const backupText = () => JSON.stringify({ app:'rumo', v:1, exported:new Date().toISOString(), boards:S.boards, tasks:S.tasks, habits:S.habits, profile:S.profile }, null, 1);
+const backupText = () => JSON.stringify({ app:'rumo', v:1, exported:new Date().toISOString(), boards:S.boards, tasks:S.tasks, habits:S.habits, goals:S.goals, profile:S.profile }, null, 1);
 function restore(txt) {
   try {
     const d = JSON.parse(txt);
     if (!d || typeof d !== 'object' || !d.boards || !d.tasks) throw 0;
-    const before = { boards:S.boards, tasks:S.tasks, habits:S.habits, profile:S.profile };
-    S.boards = d.boards; S.tasks = d.tasks; S.habits = d.habits || {}; S.profile = { ...DEF, ...(d.profile || {}) };
+    const before = { boards:S.boards, tasks:S.tasks, habits:S.habits, goals:S.goals, profile:S.profile };
+    S.boards = d.boards; S.tasks = d.tasks; S.habits = d.habits || {}; S.goals = d.goals || {}; S.profile = { ...DEF, ...(d.profile || {}) };
     Object.values(S.tasks).forEach(normTask); S.started = true; S.ui.board = null;
     save(); closeSheet(); render();
     toast('Backup restaurado', () => { Object.assign(S, before); save(); render(); });
   } catch { toast('Esse texto não parece um backup do Rumo'); }
+}
+
+/* ================= metas: do ano, de 5 e de 10 anos =================
+   10 anos é a direção (poucas, mudam pouco). 5 anos são os marcos que levam até lá. As do ano são o que
+   dá para fazer agora, cada uma ligada a uma de 5 anos. O prazo das longas anda junto com o tempo
+   (sempre "daqui a 5 anos"); por isso, uma vez por ano, cada uma é revista: mantida, ajustada ou concluída.
+   Quando o texto muda num ano novo, a versão antiga fica no histórico. */
+const thisYear = () => new Date().getFullYear();
+const GHN = { ano:'Este ano', 5:'Em 5 anos', 10:'Em 10 anos' };
+const GST = { nao:'Ainda não', tentando:'Tentando', feita:'Feita' };
+const GPRIO = ['', 'Máxima', 'Alta', 'Média', 'Baixa'];
+const GOAL_XP = { ano:60, 5:150, 10:300 };
+const goalsAll = () => Object.values(S.goals).sort((a, b) => (a.prio || 4) - (b.prio || 4) || (a.order || 0) - (b.order || 0) || (a.created || 0) - (b.created || 0));
+const goalsOf = (h, y) => goalsAll().filter(g => g.h === h && (h !== 'ano' || g.y === y));
+const gYears = () => [...new Set([thisYear(), ...goalsAll().filter(g => g.h === 'ano').map(g => g.y)])].sort();
+const gReview = g => g.h !== 'ano' && g.st !== 'feita' && (g.rev || new Date(g.created || Date.now()).getFullYear()) < thisYear();
+const gLinks = g => ({ tasks:Object.values(S.tasks).filter(t => t.goal === g.id), habits:Object.values(S.habits).filter(h => h.goal === g.id) });
+// metas que podem receber tarefas e hábitos: as do ano atual e as longas que não estão feitas
+const goalChoices = cur => goalsAll().filter(g => g.id === cur || (g.st !== 'feita' && (g.h !== 'ano' || g.y === thisYear())));
+const goalSelect = (id, cur) => `<select id="${id}" class="pin"><option value="">Nenhuma</option>${['ano', '5', '10'].map(h => {
+  const l = goalChoices(cur).filter(g => g.h === h); return l.length ? `<optgroup label="${GHN[h]}${h === 'ano' ? ' (' + thisYear() + ')' : ''}">${l.map(g => `<option value="${esc(g.id)}" ${g.id === cur ? 'selected' : ''}>${esc(g.title.slice(0, 70))}</option>`).join('')}</optgroup>` : ''; }).join('')}</select>`;
+function setGoalSt(id, st) {
+  const before = clone(S.goals[id]), g = clone(before), lv = stats().level;
+  g.st = st;
+  let gained = 0;
+  if (st === 'feita' && !g.doneAt) { g.doneAt = Date.now(); g.xp = GOAL_XP[g.h] || 60; gained = g.xp; }
+  if (st !== 'feita') { g.doneAt = null; g.xp = 0; }
+  putGoal(g);
+  return { gained, lv, undo:() => putGoal(before) };
+}
+function goalRow(g) {
+  const L = gLinks(g), par = g.parent && S.goals[g.parent];
+  const open = L.tasks.filter(t => !isDone(t)).length;
+  const meta = [g.prio ? 'P' + g.prio : '', g.theme ? `<span class="gth" style="--c:${tagColor(g.theme.toLowerCase())}">${esc(g.theme)}</span>` : '',
+    par ? `↑ ${esc(par.title.slice(0, 40))}` : '',
+    L.tasks.length ? `${L.tasks.length} tarefa${L.tasks.length > 1 ? 's' : ''}${open ? ` (${open} aberta${open > 1 ? 's' : ''})` : ''}` : '',
+    L.habits.length ? `${L.habits.length} hábito${L.habits.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
+  const nx = { nao:'tentando', tentando:'feita', feita:'nao' }[g.st || 'nao'];
+  return `<div class="gitem st-${g.st || 'nao'}"><button type="button" class="gst" data-gst="${esc(g.id)}" data-nx="${nx}" title="${GST[g.st || 'nao']} → ${GST[nx]}" aria-label="${GST[g.st || 'nao']}. Mudar para ${GST[nx]}">${g.st === 'feita' ? ic('check') : ''}</button>
+    <button type="button" class="gmain" data-gedit="${esc(g.id)}"><b>${esc(g.title)}</b>${meta ? `<small>${meta}</small>` : ''}</button>
+    ${gReview(g) ? `<button type="button" class="btn grv" data-grev="${esc(g.id)}" title="Ainda faz sentido? Marque como revista em ${thisYear()}">Revisar</button>` : ''}</div>`;
+}
+function vGoals() {
+  const ty = thisYear(), y = S.ui.gy && S.ui.gy <= ty + 1 && S.ui.gy > 1990 ? S.ui.gy : ty;
+  const ys = goalsOf('ano', y), done = ys.filter(g => g.st === 'feita').length, pct = ys.length ? done / ys.length : 0;
+  const by = S.ui.gby === 'prio' ? 'prio' : 'tema';
+  const groups = {};
+  for (const g of ys) { const k = by === 'prio' ? (g.prio ? 'Prioridade ' + g.prio + ' · ' + GPRIO[g.prio] : 'Sem prioridade') : (g.theme || 'Sem tema'); (groups[k] = groups[k] || []).push(g); }
+  const gk = Object.keys(groups).sort((a, b) => by === 'prio' ? a.localeCompare(b) : groups[b].length - groups[a].length || a.localeCompare(b));
+  const yearList = ys.length ? gk.map(k => { const l = groups[k], d = l.filter(g => g.st === 'feita').length;
+      return `<div class="ggrp"><h3>${by === 'tema' ? `<span class="gth" style="--c:${tagColor(k.toLowerCase())}">${esc(k)}</span>` : esc(k)}<small>${d}/${l.length}</small></h3>${l.map(goalRow).join('')}</div>`; }).join('')
+    : `<p class="hnone">Nenhuma meta para ${y} ainda.${y > ty ? '' : ' Crie uma ou importe a sua planilha.'}</p>`;
+  const prevOpen = goalsOf('ano', y - 1).filter(g => g.st !== 'feita');
+  const long = h => { const l = goalsOf(h, null); return `<section class="gcard glong">
+      <h2 class="hh">${GHN[h]}<small>até ${ty + +h}</small></h2>
+      ${l.length ? l.map(goalRow).join('') : `<p class="hnone">${h === '10' ? 'Quem você quer ser e onde quer estar daqui a 10 anos? Três a cinco frases bastam.' : 'Que marcos concretos levam às metas de 10 anos?'}</p>`}
+      <button type="button" class="ghostbtn" data-gnew="${h}">+ Meta de ${h} anos</button></section>`; };
+  const pend = goalsAll().filter(gReview);
+  const late = new Date().getMonth() === 11 || new Date().getMonth() === 0;
+  return `<div class="gl">
+    <section class="gcard gyear">
+      <div class="gyh"><button type="button" class="ib" data-gy="${y - 1}" aria-label="Ano anterior">${ic('left')}</button><h2>${y}</h2><button type="button" class="ib" data-gy="${y + 1}" aria-label="Próximo ano" ${y > ty ? 'disabled' : ''}>${ic('right')}</button>
+        <span class="sp"></span>${segT('g-by', ['tema', 'prio'], by, ['Por tema', 'Por prioridade'])}</div>
+      <div class="gprog"><b>${done}<span> de ${ys.length} feitas</span></b><span class="sbar"><i style="width:${pct * 100}%"></i></span><b>${Math.round(pct * 100)}%</b></div>
+      ${y > ty && prevOpen.length && !ys.length ? `<div class="gtip">${sp('sprout', 1)}<span>${prevOpen.length} metas de ${y - 1} não foram concluídas.</span><button type="button" class="btn" data-gcarry="${y}">Trazer para ${y}</button></div>` : ''}
+      ${yearList}
+      <div class="gacts"><button type="button" class="ghostbtn" data-gnew="ano">+ Meta de ${y}</button><button type="button" class="btn" data-act="gimp">${ic('plus')} Importar planilha (.csv)</button><input type="file" id="g-file" accept=".csv,text/csv" hidden></div>
+    </section>
+    <div class="gside">
+      ${long('5')}${long('10')}
+      <section class="gcard grev${pend.length || late ? ' on' : ''}">
+        <h2 class="hh">Revisão anual<small>${pend.length ? pend.length + ' para revisar' : late ? 'é época de fazer' : 'em dezembro ou janeiro'}</small></h2>
+        <ol>
+          <li><b>Feche ${late && new Date().getMonth() === 0 ? ty - 1 : ty}.</b> Marque o que foi feito e veja o que ficou.</li>
+          <li><b>Releia as de 10 anos.</b> Ainda é isso que você quer? Ajuste o texto: a versão antiga fica guardada.</li>
+          <li><b>Ajuste as de 5 anos.</b> O prazo anda junto (agora até ${ty + 5}). Conclua, troque ou mantenha cada uma e toque em <i>Revisar</i>.</li>
+          <li><b>Escolha as metas de ${late && new Date().getMonth() === 11 ? ty + 1 : ty}.</b> Poucas e ligadas a uma meta de 5 anos. ${late && new Date().getMonth() === 11 ? `<button type="button" class="linkbtn" data-gy="${ty + 1}">Planejar ${ty + 1} →</button>` : ''}</li>
+          <li><b>Ligue tarefas e hábitos.</b> Na página da tarefa ou no hábito, escolha a meta. Assim a meta vira coisa da semana.</li>
+        </ol>
+      </section>
+    </div>
+  </div>`;
+}
+/* ---- editor de meta ---- */
+let GE = null;
+function openGoal(id, preset) {
+  const isNew = !id;
+  GE = isNew ? { id:rid(), h:'ano', y:S.ui.gy || thisYear(), title:'', prio:2, theme:'', st:'nao', parent:'', notes:'', created:Date.now(), order:goalsAll().length, ...preset, isNew:true }
+             : { ...clone(S.goals[id]), isNew:false };
+  drawGoalSheet(true);
+}
+function drawGoalSheet(first) {
+  const g = GE, L = gLinks(g), themes = [...new Set(goalsAll().map(x => x.theme).filter(Boolean))].sort();
+  const parents = goalsAll().filter(x => x.id !== g.id && (g.h === 'ano' ? x.h !== 'ano' : g.h === '5' ? x.h === '10' : false));
+  openSheet(`<form id="ge" autocomplete="off">
+    <div class="dh"><h2>${g.isNew ? 'Nova meta' : 'Meta'}</h2><button type="button" class="ib x" data-close aria-label="Fechar">${ic('x')}</button></div>
+    <label class="fld"><span>Meta</span><textarea id="ge-title" class="in grow" rows="1" placeholder="Ex.: Ter 45 mil investidos" ${first && g.isNew ? 'autofocus' : ''}>${esc(g.title)}</textarea></label>
+    <div class="fld"><span>Prazo</span>${segT('ge-h', ['ano', '5', '10'], g.h, ['Um ano', '5 anos', '10 anos'])}</div>
+    ${g.h === 'ano' ? `<label class="fld"><span>Ano</span><input id="ge-y" class="in" type="number" inputmode="numeric" min="2000" max="2100" value="${g.y}"></label>` : ''}
+    <div class="fld"><span>Prioridade</span>${segT('ge-p', [1, 2, 3, 4], g.prio || 4, GPRIO.slice(1))}</div>
+    <div class="fld"><span>Status</span>${segT('ge-st', ['nao', 'tentando', 'feita'], g.st || 'nao', Object.values(GST))}</div>
+    <label class="fld"><span>Tema</span><input id="ge-theme" class="in" list="ge-themes" value="${esc(g.theme)}" placeholder="Financeiro, Bem-estar, Carreira…"><datalist id="ge-themes">${themes.map(t => `<option value="${esc(t)}">`).join('')}</datalist></label>
+    ${parents.length ? `<label class="fld"><span>Faz parte de</span><select id="ge-par" class="in"><option value="">Nenhuma</option>${['5', '10'].map(h => { const l = parents.filter(x => x.h === h); return l.length ? `<optgroup label="${GHN[h]}">${l.map(x => `<option value="${esc(x.id)}" ${x.id === g.parent ? 'selected' : ''}>${esc(x.title.slice(0, 70))}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>` : ''}
+    <label class="fld"><span>Notas (por que importa, como medir)</span><textarea id="ge-notes" class="in grow" rows="2">${esc(g.notes || '')}</textarea></label>
+    ${g.isNew ? '' : `<div class="fld"><span>Ligado a esta meta</span>${L.tasks.length || L.habits.length ? `<div class="glinks">${L.tasks.map(t => `<button type="button" class="glk${isDone(t) ? ' done' : ''}" data-gtask="${esc(t.id)}">${isDone(t) ? '✓' : '○'} ${esc(keyOf(t))} ${esc(t.title)}</button>`).join('')}${L.habits.map(h => `<span class="glk">${sp(h.icon || 'leaf', 1)} ${esc(h.name)}</span>`).join('')}</div>` : '<p class="hint">Nada ainda. Na página de uma tarefa ou no editor de um hábito, escolha esta meta em "Meta".</p>'}</div>`}
+    ${(g.hist || []).length ? `<div class="fld"><span>Como esta meta mudou</span><ul class="ghist">${g.hist.map(v => `<li><b>${v.y}</b> ${esc(v.title)}</li>`).join('')}</ul></div>` : ''}
+    <div class="foot"><button type="submit" class="primary">${g.isNew ? 'Criar meta' : 'Salvar'}</button>${g.isNew ? '' : `<button type="button" class="btn danger" id="ge-del">${ic('trash')} Excluir</button>`}<span class="sp"></span><button type="button" class="btn" data-close>Cancelar</button></div>
+  </form>`, () => { GE = null; });
+  document.querySelectorAll('#ge .grow').forEach(grow);
+}
+function saveGoal() {
+  const { isNew, ...g } = GE; g.title = g.title.trim();
+  if (!g.title) { $('#ge-title').focus(); return; }
+  const old = S.goals[g.id];
+  // meta longa reescrita num ano novo: guarda a versão anterior
+  if (old && g.h !== 'ano' && old.title !== g.title) {
+    const oy = old.rev || new Date(old.created || Date.now()).getFullYear();
+    if (oy < thisYear()) g.hist = [...(old.hist || []), { y:oy, title:old.title }];
+  }
+  if (old && old.title !== g.title && g.h !== 'ano') g.rev = thisYear();
+  if (g.h !== 'ano') delete g.y; else g.y = +g.y || thisYear();
+  if (g.st === 'feita' && !g.doneAt) { g.doneAt = Date.now(); g.xp = GOAL_XP[g.h] || 60; }
+  if (g.st !== 'feita') { g.doneAt = null; g.xp = 0; }
+  if (!g.parent) delete g.parent;
+  const lv = stats().level, gained = g.st === 'feita' && !(old && old.st === 'feita') ? g.xp : 0;
+  GE = null; closeSheet(); putGoal(g);
+  if (g.h === 'ano') S.ui.gy = g.y;
+  if (isNew && S.ui.view !== 'metas') go('metas');
+  if (gained) reward(gained, lv, null, () => putGoal(old || g));
+}
+/* ---- importar a planilha de metas (CSV exportado do Google Planilhas ou do Excel) ---- */
+function csvRows(txt) {
+  const rows = []; let row = [], cell = '', q = false;
+  const sep = (txt.split('\n')[0].match(/;/g) || []).length > (txt.split('\n')[0].match(/,/g) || []).length ? ';' : ',';
+  for (let i = 0; i < txt.length; i++) {
+    const c = txt[i];
+    if (q) { if (c === '"') { if (txt[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === sep) { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && txt[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+function goalsImport(txt, y) {
+  const rows = csvRows(txt.replace(/^\uFEFF/, ''));
+  const hi = rows.findIndex(r => r.some(c => fold(c) === 'objetivo' || fold(c) === 'meta'));
+  if (hi < 0) return toast('Não achei a coluna "Objetivo" (ou "Meta") na planilha');
+  const H = rows[hi].map(c => fold(c).replace(/[?:]/g, '').trim());
+  const col = (...ns) => H.findIndex(c => ns.includes(c));
+  const ci = { t:col('objetivo', 'meta'), p:col('prioridade'), th:col('tema', 'area'), f:col('feito', 'feita', 'concluido', 'concluida'), tr:col('tentando', 'em andamento') };
+  const yes = v => /^(true|verdadeiro|sim|x|1|✓)$/i.test(String(v || '').trim());
+  const before = clone(S.goals); let n = 0, k = goalsAll().length;
+  for (const r of rows.slice(hi + 1)) {
+    const title = String(r[ci.t] || '').trim(); if (!title) continue;
+    if (goalsAll().some(g => g.h === 'ano' && g.y === y && fold(g.title) === fold(title))) continue;
+    const st = yes(r[ci.f]) ? 'feita' : yes(r[ci.tr]) ? 'tentando' : 'nao';
+    const prio = Math.min(4, Math.max(1, parseInt(r[ci.p], 10) || 4));
+    const g = { id:rid() + n, h:'ano', y, title, prio, theme:ci.th >= 0 ? String(r[ci.th] || '').trim() : '', st, notes:'', created:Date.now(), order:k++, doneAt:null, xp:0 };
+    S.goals[g.id] = g; n++;
+  }
+  if (!n) return toast('Nada novo: essas metas já estão aqui');
+  S.ui.gy = y; save(); render();
+  toast(`${n} metas importadas para ${y}`, () => { S.goals = before; save(); render(); });
 }
 
 /* ---- trocar quadro (celular) ---- */
@@ -1439,7 +1611,8 @@ function openSwitch() {
   openSheet(`<div><div class="dh"><h2>Quadros</h2><button type="button" class="ib x" data-close aria-label="Fechar">${ic('x')}</button></div>
     <div class="player" style="margin-bottom:6px">${$('#player').innerHTML}</div>
     <div class="bl">${boardsSorted().map(b => `<button type="button" data-b="${esc(b.id)}" aria-current="${b.id === S.ui.board}"><span class="dot" style="background:${thOf(b.bg).field}"></span>${esc(b.name)}</button>`).join('')}
-      <button type="button" data-v="habitos" aria-current="${S.ui.view === 'habitos'}"><span class="dot" style="background:${HC[1]}"></span>Hábitos</button></div>
+      <button type="button" data-v="habitos" aria-current="${S.ui.view === 'habitos'}"><span class="dot" style="background:${HC[1]}"></span>Hábitos</button>
+      <button type="button" data-v="metas" aria-current="${S.ui.view === 'metas'}"><span class="dot" style="background:#c99a3a"></span>Metas</button></div>
     <div class="foot" style="border:0;padding:0">${curBoard() ? `<button type="button" class="btn" data-act="editboard">Editar quadro atual</button>` : ''}<button type="button" class="btn" data-act="newboard">+ Novo quadro</button></div></div>`);
   void st;
 }
@@ -1551,6 +1724,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (drag) 
 function go(v) { S.ui.view = v; if (location.hash.slice(1) !== v) location.hash = v; render(); }
 function newThing() {
   if (S.ui.view === 'habitos') return openHabit();
+  if (S.ui.view === 'metas') return openGoal();
   const b = curBoard(); if (!b) return openBoard();
   openTask(null, normTask({ id:rid(), board:b.id, col:b.cols.find(c => !c.done)?.id || b.cols[0].id, title:'', created:Date.now() }));
 }
@@ -1573,7 +1747,7 @@ $('#bnav').addEventListener('click', e => { const b = e.target.closest('[data-v]
 $('#boards').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.v) return go(b.dataset.v);
-  S.ui.board = b.dataset.b; if (S.ui.view === 'semana' || S.ui.view === 'habitos') S.ui.view = 'quadro'; go(S.ui.view);
+  S.ui.board = b.dataset.b; if (HOMEV.includes(S.ui.view)) S.ui.view = 'quadro'; go(S.ui.view);
 });
 $('#player').onclick = () => go('semana');
 $('#sidehide').onclick = () => { S.ui.noside = true; saveUi(); render(); };
@@ -1584,7 +1758,7 @@ $('#gear').onclick = $('#gear2').onclick = openSettings;
 $('#add').onclick = newThing;
 $('#bsw').onclick = () => {
   if (matchMedia('(max-width:900px)').matches || S.ui.noside) return openSwitch();
-  if (S.ui.view === 'semana' || S.ui.view === 'habitos') return;
+  if (HOMEV.includes(S.ui.view)) return;
   if (curBoard()) openBoard(curBoard().id);
 };
 $('#q').addEventListener('input', e => { S.ui.q = e.target.value; render(); });
@@ -1671,6 +1845,20 @@ view.addEventListener('click', e => {
   if (Date.now() - justDragged < 350) return;
   const el = e.target;
   const act = el.closest('[data-act]')?.dataset.act;
+  // metas
+  const gg = el.closest('[data-gogo]'); if (gg) return go(gg.dataset.gogo);
+  const gs = el.closest('[data-gst]'); if (gs) { const r = gs.getBoundingClientRect(); const res = setGoalSt(gs.dataset.gst, gs.dataset.nx); if (res.gained) reward(res.gained, res.lv, { x:r.left + r.width / 2, y:r.top }, res.undo); return; }
+  const ged = el.closest('[data-gedit]'); if (ged) return openGoal(ged.dataset.gedit);
+  const grv = el.closest('[data-grev]'); if (grv) { const g = clone(S.goals[grv.dataset.grev]); const before = clone(g); g.rev = thisYear(); putGoal(g); return toast('Meta revista: continua valendo', () => putGoal(before)); }
+  const gyb = el.closest('[data-gy]'); if (gyb && !gyb.disabled) { S.ui.gy = +gyb.dataset.gy; return render(); }
+  const gn = el.closest('[data-gnew]'); if (gn) return openGoal(null, gn.dataset.gnew === 'ano' ? { h:'ano', y:S.ui.gy || thisYear() } : { h:gn.dataset.gnew, prio:1 });
+  const gby = el.closest('#g-by button'); if (gby) { S.ui.gby = gby.dataset.v; return render(); }
+  const gc = el.closest('[data-gcarry]'); if (gc) {
+    const y = +gc.dataset.gcarry, before = clone(S.goals); let k = goalsAll().length;
+    for (const g of goalsOf('ano', y - 1).filter(g => g.st !== 'feita')) { const c = { ...clone(g), id:rid() + k, y, st:'nao', doneAt:null, xp:0, created:Date.now(), order:k++, from:g.id }; delete c.upd; S.goals[c.id] = c; }
+    save(); render(); return toast(`Metas trazidas para ${y}`, () => { S.goals = before; save(); render(); });
+  }
+  if (act === 'gimp') return $('#g-file').click();
   if (act === 'starter') return starter();
   if (act === 'newcard') { if (DR?.title.trim()) createDraft(false); DR = newDraft(el.closest('[data-c]').dataset.c); render(); return setTimeout(() => $('#dr-title')?.focus(), 30); }
   if (el.closest('.draft')) {
@@ -1729,6 +1917,7 @@ view.addEventListener('submit', e => {
   input.value = ''; putTask(t);
 });
 view.addEventListener('change', e => {
+  if (e.target.id === 'g-file' && e.target.files[0]) { const y = S.ui.gy || thisYear(); e.target.files[0].text().then(t => goalsImport(t, y)); e.target.value = ''; return; }
   if (DR && e.target.id === 'dr-due') { DR.due = e.target.value; return draftSet('due'); }
   if (DR && e.target.dataset.drf) { const f = fieldById(e.target.dataset.drf); if (f.type === 'date' || f.type === 'select') return draftSet('cf:' + f.id, e.target.value); }
   if (e.target.id === 'opt-all') { S.ui.all = e.target.checked; render(); }
@@ -1741,7 +1930,7 @@ $('#sheet').addEventListener('click', e => {
   const el = e.target;
   if (el.closest('[data-close]')) return closeSheet();
   // trocar quadro
-  const bb = el.closest('.bl [data-b]'); if (bb) { S.ui.board = bb.dataset.b; if (S.ui.view === 'semana' || S.ui.view === 'habitos') S.ui.view = 'quadro'; closeSheet(); return go(S.ui.view); }
+  const bb = el.closest('.bl [data-b]'); if (bb) { S.ui.board = bb.dataset.b; if (HOMEV.includes(S.ui.view)) S.ui.view = 'quadro'; closeSheet(); return go(S.ui.view); }
   const bv = el.closest('.bl [data-v]'); if (bv) { closeSheet(); return go(bv.dataset.v); }
   const act = el.closest('[data-act]')?.dataset.act;
   if (act === 'editboard') { closeSheet(); return openBoard(curBoard().id); }
@@ -1807,6 +1996,13 @@ $('#sheet').addEventListener('click', e => {
     }
   }
   // hábito
+  if (GE) {
+    const hb = el.closest('#ge-h button'); if (hb) { GE.h = hb.dataset.v; if (GE.h === 'ano' && !GE.y) GE.y = S.ui.gy || thisYear(); if (GE.h === 'ano' ? false : GE.parent && S.goals[GE.parent]?.h !== '10') GE.parent = ''; return drawGoalSheet(false); }
+    const pb = el.closest('#ge-p button'); if (pb) { GE.prio = +pb.dataset.v; $('#ge-p').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === pb)); return; }
+    const sb = el.closest('#ge-st button'); if (sb) { GE.st = sb.dataset.v; $('#ge-st').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === sb)); return; }
+    const gt = el.closest('[data-gtask]'); if (gt) { GE = null; closeSheet(); return openTask(gt.dataset.gtask); }
+    if (el.closest('#ge-del')) { const before = clone(S.goals[GE.id]); GE = null; closeSheet(); delete S.goals[before.id]; save(); render(); return toast('Meta excluída', () => putGoal(before)); }
+  }
   if (HE) {
     const fq = el.closest('#he-freq button'); if (fq) {
       HE.freq = fq.dataset.v; $('#he-freq').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === fq));
@@ -1849,6 +2045,13 @@ $('#sheet').addEventListener('click', e => {
 });
 dlg.addEventListener('input', e => {
   const el = e.target;
+  if (GE) {
+    if (el.classList.contains('grow')) grow(el);
+    if (el.id === 'ge-title') GE.title = el.value;
+    if (el.id === 'ge-theme') GE.theme = el.value.trim();
+    if (el.id === 'ge-notes') GE.notes = el.value;
+    if (el.id === 'ge-y') GE.y = +el.value || GE.y;
+  }
   if (E) {
     if (el.classList.contains('grow')) grow(el);
     if (el.id === 'ed-title') { E.t.title = el.value; return touchTask(); }
@@ -1878,6 +2081,9 @@ dlg.addEventListener('input', e => {
 });
 dlg.addEventListener('change', e => {
   const el = e.target;
+  if (GE && el.id === 'ge-par') GE.parent = el.value;
+  if (HE && el.id === 'he-goal') { if (el.value) HE.goal = el.value; else delete HE.goal; }
+  if (E && el.id === 'ed-goal') { if (el.value) E.t.goal = el.value; else delete E.t.goal; return touchTask(true); }
   if (E) {
     if (el.dataset.fv != null) {
       const f = fieldById(el.dataset.fv); E.t.f = { ...(E.t.f || {}) };
@@ -1932,6 +2138,7 @@ dlg.addEventListener('submit', e => {
   e.preventDefault();
   if (e.target.id === 'ed' && E?.isNew) return createFromEditor();
   if (e.target.id === 'be' && BE) return saveBoardSheet();
+  if (e.target.id === 'ge' && GE) return saveGoal();
   if (e.target.id === 'he' && HE) {
     const { isNew, ...h } = HE; h.name = h.name.trim() || 'Hábito';
     HE = null; closeSheet(); putHabit(h); if (isNew) go('habitos');
@@ -1939,12 +2146,12 @@ dlg.addEventListener('submit', e => {
 });
 
 /* ================= início ================= */
-addEventListener('hashchange', () => { const v = location.hash.slice(1); if (['quadro','lista','matriz','habitos','semana'].includes(v) && v !== S.ui.view) { S.ui.view = v; render(); } });
+addEventListener('hashchange', () => { const v = location.hash.slice(1); if (['quadro','lista','matriz','habitos','metas','semana'].includes(v) && v !== S.ui.view) { S.ui.view = v; render(); } });
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', render);
 addEventListener('storage', e => { if (e.key === KEY) { load(); render(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); syncNow(); } else if (SY.dirty || saveT) { flushSave(); syncNow(); } }); // vira o dia / semana
 load();
-{ const h = location.hash.slice(1); if (['quadro','lista','matriz','habitos','semana'].includes(h)) S.ui.view = h; }
+{ const h = location.hash.slice(1); if (['quadro','lista','matriz','habitos','metas','semana'].includes(h)) S.ui.view = h; }
 $('#q').value = S.ui.q || '';
 /* regra de XP nova: recalcula uma vez o XP das tarefas já concluídas */
 if ((S.profile.xpv || 1) < XPV) {
