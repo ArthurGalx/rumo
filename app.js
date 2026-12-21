@@ -286,11 +286,27 @@ const SORT_PRE = [
   ['Prazo mais próximo', [{ f:'due', d:'asc' }, { f:'impact', d:'desc' }, { f:'effort', d:'asc' }]],
   ['Ordem manual', []]
 ];
-const sorts = () => (S.ui.sorts || []).filter(s => SORTF[s.f]);
+// campos criados pelo usuário também ordenam: chave "cf:<id>"
+const CF_DIRS = { scale:['Maior → menor', 'Menor → maior'], num:['Maior → menor', 'Menor → maior'], date:['Mais distante primeiro', 'Mais próximo primeiro'],
+  text:['Z → A', 'A → Z'], select:['Z → A', 'A → Z'], url:['Z → A', 'A → Z'], check:['Marcados primeiro', 'Desmarcados primeiro'] };
+function fdef(k) {
+  if (SORTF[k]) return SORTF[k];
+  if (!String(k).startsWith('cf:')) return null;
+  const f = fieldById(k.slice(3)); if (!f) return null;
+  return { n:f.name, d:CF_DIRS[f.type] || CF_DIRS.text, v:t => {
+    const v = t.f?.[f.id];
+    if (f.type === 'check') return v ? 1 : 0;
+    if (v == null || v === '') return null;
+    return f.type === 'scale' || f.type === 'num' ? +v : f.type === 'date' ? v : String(v).toLocaleLowerCase('pt-BR');
+  } };
+}
+const defDir = k => { const f = k.startsWith('cf:') ? fieldById(k.slice(3)) : null; return ['due', 'title', 'effort'].includes(k) || (f && ['date', 'text', 'select', 'url'].includes(f.type)) ? 'asc' : 'desc'; };
+const allSortFields = () => [...Object.entries(SORTF).map(([k, f]) => [k, f.n]), ...fieldsOf(curBoard()).map(f => ['cf:' + f.id, f.name])];
+const sorts = () => (S.ui.sorts || []).filter(s => fdef(s.f));
 function cmpSorts(list = sorts()) {
   return (a, b) => {
     for (const s of list) {
-      const f = SORTF[s.f], x = f.v(a), y = f.v(b);
+      const f = fdef(s.f), x = f.v(a), y = f.v(b);
       if (x === y) continue;
       if (x == null) return 1; if (y == null) return -1;           // sem prazo vai sempre para o fim
       const c = typeof x === 'string' ? x.localeCompare(y, 'pt-BR') : x - y;
@@ -299,7 +315,7 @@ function cmpSorts(list = sorts()) {
     return (a.order || 0) - (b.order || 0);
   };
 }
-const sortSummary = () => { const l = sorts(); return l.length ? l.map(s => SORTF[s.f].n + (s.d === 'desc' ? ' ↓' : ' ↑')).join(', ') : 'Ordem manual'; };
+const sortSummary = () => { const l = sorts(); return l.length ? l.map(s => fdef(s.f).n + (s.d === 'desc' ? ' ↓' : ' ↑')).join(', ') : 'Ordem manual'; };
 function matches(t) {
   const q = S.ui.q.trim().toLowerCase();
   if (S.ui.tag && !t.tags.includes(S.ui.tag)) return false;
@@ -611,11 +627,14 @@ function cardHtml(t) {
   const due = t.due ? parseDk(t.due) : null, late = due && !done && due.getTime() < startOfDay(Date.now());
   const ck = t.checks.length ? `<span>${t.checks.filter(c => c.d).length}/${t.checks.length}</span>` : '';
   const o = cardOpt();
-  const meter = (n, cls, lab) => `<span class="mt ${cls}" title="${lab} ${n} de 5"><em>${lab}</em><b>${n}</b><i style="--v:${n}"></i></span>`;
+  const meter = (n, cls, lab) => `<span class="mt ${cls}" title="${esc(lab)} ${n} de 5"><em>${esc(lab)}</em><b>${n}</b><i style="--v:${n}"></i></span>`;
   const chips = (t.focus ? `<span class="chip" style="background:#5a3418">${sp('flower', 1)}Foco</span>` : '') + (quick(t) ? `<span class="chip qw">${sp('sun', 1)}Vitória rápida</span>` : '')
     + (o.tags ? t.tags.map(g => `<span class="chip" style="background:${tagColor(g)}" data-tag="${esc(g)}">${esc(g)}</span>`).join('') : '');
   const xp = done ? (t.xp ? '+' + t.xp + ' XP' : '') : calcXp(t) + ' XP';
   const foot = (o.key ? `<span class="key">${esc(keyOf(t))}</span>` : '') + (o.imp ? meter(t.impact, 'mi', 'Impacto') : '') + (o.eff ? meter(t.effort, 'me', 'Esforço') : '')
+    + fieldsOf(b).filter(f => f.card && t.f?.[f.id] != null && t.f[f.id] !== '').map(f => { const v = t.f[f.id];
+        return f.type === 'scale' ? meter(v, 'mc', f.name) : f.type === 'check' ? `<span class="cfv">✓ ${esc(f.name)}</span>`
+          : `<span class="cfv"><em>${esc(f.name)}</em> ${esc(f.type === 'date' ? fmtD(parseDk(v)) : f.type === 'url' ? v.replace(/^https?:\/\/(www\.)?/, '').slice(0, 24) : String(v))}</span>`; }).join('')
     + (o.due && due ? `<span class="due${late ? ' late' : ''}">${fmtD(due)}</span>` : '') + (o.ck ? ck : '') + (o.xp && xp ? `<span class="xp">${xp}</span>` : '');
   return `<article class="card${done ? ' done' : ''}" data-t="${esc(t.id)}" tabindex="0" aria-label="${esc(t.title)}">
     ${chips ? `<div class="chips">${chips}</div>` : ''}
@@ -775,8 +794,8 @@ function vWelcome() {
 
 /* ================= folhas (diálogos) ================= */
 let sheetClose = null;
-function openSheet(html, onClose) {
-  const s = $('#sheet'); s.querySelector('.dlg').innerHTML = html; s.hidden = false; sheetClose = onClose || null;
+function openSheet(html, onClose, cls) {
+  const s = $('#sheet'), d = s.querySelector('.dlg'); d.className = 'dlg' + (cls ? ' ' + cls : ''); d.innerHTML = html; s.hidden = false; sheetClose = onClose || null;
   const f = s.querySelector('[autofocus]'); if (f && matchMedia('(pointer:fine)').matches) f.focus();
 }
 function closeSheet() {
@@ -793,31 +812,112 @@ function openTask(id, preset) {
   const isNew = !id;
   const t = isNew ? preset : clone(S.tasks[id]);
   if (!t) return;
-  E = { t, isNew, timer:0 };
-  const b = S.boards[t.board];
-  openSheet(`<form id="ed" autocomplete="off">
-    <div class="dh"><span class="key">${isNew ? 'Nova tarefa' : esc(keyOf(t))}</span><button type="button" class="ib x" data-close aria-label="Fechar">${ic('x')}</button></div>
-    <textarea id="ed-title" class="in ttl" rows="2" placeholder="O que precisa ser feito?" autofocus>${esc(t.title)}</textarea>
-    <div class="two"><label class="fld"><span>Quadro</span><select id="ed-board" class="in">${boardsSorted().map(x => `<option value="${esc(x.id)}" ${x.id === t.board ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
-      <label class="fld"><span>Coluna</span><select id="ed-col" class="in">${b.cols.map(c => `<option value="${esc(c.id)}" ${c.id === t.col ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label></div>
-    <div class="fld"><span>Impacto: o quanto isso faz diferença</span>${seg('ed-imp', [1,2,3,4,5], t.impact, IMP.slice(1))}</div>
-    <div class="fld"><span>Esforço: quanto trabalho dá</span>${seg('ed-eff', [1,2,3,4,5], t.effort, EFF.slice(1))}</div>
-    <div class="verdict" id="ed-verdict"></div>
-    <div class="two"><label class="fld"><span>Tags (separe por vírgula)</span><input id="ed-tags" class="in" value="${esc(t.tags.join(', '))}" placeholder="casa, saúde"></label>
-      <label class="fld"><span>Prazo</span><input id="ed-due" type="date" class="in" value="${esc(t.due)}"></label></div>
-    <label class="toggle" style="margin:-6px 0 12px;color:var(--ink)"><input type="checkbox" id="ed-focus" ${t.focus ? 'checked' : ''}> ${sp('flower', 1)} Foco da semana (+15 XP)</label>
-    <div class="fld"><span>Checklist</span><div class="checks" id="ed-checks"></div><input id="ed-newck" class="in" placeholder="+ Adicionar item e Enter"></div>
-    <label class="fld"><span>Notas</span><textarea id="ed-notes" class="in" rows="3" placeholder="Detalhes, links, contexto">${esc(t.notes)}</textarea></label>
-    <div class="foot">${isNew ? `<button type="submit" class="primary">Criar tarefa</button>` : `<button type="button" class="btn ${isDone(t) ? '' : 'ok'}" id="ed-done">${isDone(t) ? 'Reabrir' : 'Concluir'}</button><button type="button" class="btn danger" id="ed-del">${ic('trash')} Excluir</button>`}<span class="sp"></span><button type="button" class="btn" data-close>Fechar</button></div>
-  </form>`, () => { flushTask(); E = null; });
-  drawChecks(); drawVerdict();
+  E = { t, isNew, timer:0, fedit:null, fnew:false };
+  const done = !isNew && isDone(t);
+  openSheet(`<form id="ed" class="pg" autocomplete="off">
+    <div class="pg-top"><span class="key">${isNew ? 'Nova tarefa' : esc(keyOf(t))}</span><span class="sp"></span>
+      ${isNew ? '' : `<button type="button" class="btn ${done ? '' : 'ok'}" id="ed-done">${ic('check')} ${done ? 'Reabrir' : 'Concluir'}</button><button type="button" class="ib" id="ed-del" aria-label="Excluir tarefa" title="Excluir tarefa">${ic('trash')}</button>`}
+      <button type="button" class="ib x" data-close aria-label="Fechar">${ic('x')}</button></div>
+    <textarea id="ed-title" class="pg-title grow" rows="1" placeholder="Sem título" autofocus>${esc(t.title)}</textarea>
+    <div class="props" id="ed-props"></div>
+    <div class="pg-verdict" id="ed-verdict"></div>
+    <section class="pg-sec"><h3>Checklist <span id="ed-ckn"></span></h3><div class="checks" id="ed-checks"></div><input id="ed-newck" class="pin" placeholder="+ Adicionar item e Enter"></section>
+    <section class="pg-sec"><h3>Notas</h3>
+      <div id="ed-notes-v" class="md" tabindex="0" role="button" aria-label="Editar notas"></div>
+      <textarea id="ed-notes" class="pin grow" rows="4" placeholder="Escreva aqui. “- ” vira lista, **negrito**, links ficam clicáveis." hidden>${esc(t.notes)}</textarea></section>
+    ${isNew ? `<div class="foot"><button type="submit" class="primary">Criar tarefa</button><span class="sp"></span><button type="button" class="btn" data-close>Cancelar</button></div>` : ''}
+  </form>`, () => { flushTask(); E = null; }, 'page');
+  drawProps(); drawChecks(); drawVerdict(); drawNotes();
+  document.querySelectorAll('#ed .grow').forEach(grow);
 }
+const grow = el => { if (el.hidden) return; el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; };
+
+/* ---- campos (propriedades) da página da tarefa ---- */
+const FTYPES = { scale:'Escala 1 a 5', num:'Número', text:'Texto', select:'Seleção', date:'Data', check:'Caixa de seleção', url:'Link' };
+const FICON = { scale:'▮', num:'#', text:'≡', select:'▾', date:'◷', check:'☑', url:'↗' };
+const SCL_N = ['', '1', '2', '3', '4', '5'];
+const fieldsOf = b => (b && b.fields) || [];
+const fieldById = id => { for (const b of Object.values(S.boards)) { const f = fieldsOf(b).find(f => f.id === id); if (f) return f; } return null; };
+const fval = (t, f) => t.f?.[f.id];
+function scaleHtml(key, n, labels) {
+  return `<div class="scl" data-scl="${esc(key)}" role="group">${[1, 2, 3, 4, 5].map(i => `<button type="button" data-v="${i}" aria-pressed="${i <= (n || 0)}" aria-label="${i}${labels[i] && labels[i] !== String(i) ? ': ' + labels[i] : ''}" title="${esc(labels[i] || i)}"></button>`).join('')}<b>${n || ''}</b><span class="hint">${n ? (labels[n] !== String(n) ? esc(labels[n] || '') : '') : 'Vazio'}</span></div>`;
+}
+const prow = (icon, label, val, fid) => `<div class="pr">${fid ? `<button type="button" class="pl" data-fed="${esc(fid)}" title="Editar campo"><span class="fi">${icon}</span><span>${esc(label)}</span></button>` : `<span class="pl"><span class="fi">${icon}</span><span>${esc(label)}</span></span>`}<div class="pv">${val}</div></div>`;
+function fieldInput(t, f) {
+  const v = fval(t, f), id = esc(f.id), val = v == null ? '' : esc(String(v));
+  if (f.type === 'scale') return scaleHtml('cf:' + f.id, v, SCL_N);
+  if (f.type === 'check') return `<label class="pchk"><input type="checkbox" data-fv="${id}" ${v ? 'checked' : ''}> ${v ? 'Sim' : 'Não'}</label>`;
+  if (f.type === 'date') return `<input type="date" class="pin" data-fv="${id}" value="${val}">`;
+  if (f.type === 'num') return `<input type="number" class="pin" data-fv="${id}" value="${val}" placeholder="Vazio" inputmode="decimal">`;
+  if (f.type === 'select') return `<input class="pin" data-fv="${id}" value="${val}" placeholder="Vazio" list="dl-${id}"><datalist id="dl-${id}">${(f.opts || []).map(o => `<option value="${esc(o)}">`).join('')}</datalist>`;
+  if (f.type === 'url') return `<input type="url" class="pin" data-fv="${id}" value="${val}" placeholder="https://…">${v ? `<a class="plink" href="${val}" target="_blank" rel="noopener">Abrir ↗</a>` : ''}`;
+  return `<input class="pin" data-fv="${id}" value="${val}" placeholder="Vazio">`;
+}
+function drawProps() {
+  if (!E) return;
+  const t = E.t, b = S.boards[t.board], allTags = [...new Set(Object.values(S.tasks).flatMap(x => x.tags))].sort();
+  const rows = [
+    prow('▦', 'Quadro', `<select id="ed-board" class="pin">${boardsSorted().map(x => `<option value="${esc(x.id)}" ${x.id === t.board ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`),
+    prow('◉', 'Status', `<select id="ed-col" class="pin">${b.cols.map(c => `<option value="${esc(c.id)}" ${c.id === t.col ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`),
+    prow('▮', 'Impacto', scaleHtml('impact', t.impact, IMP)),
+    prow('▮', 'Esforço', scaleHtml('effort', t.effort, EFF)),
+    prow('◷', 'Prazo', `<input id="ed-due" type="date" class="pin" value="${esc(t.due)}">`),
+    prow('◈', 'Tags', `${t.tags.map((g, i) => `<span class="chip tchip" style="background:${tagColor(g)}">${esc(g)}<button type="button" data-tagrm="${i}" aria-label="Tirar a tag ${esc(g)}">×</button></span>`).join('')}<input id="ed-tagin" class="pin" list="dl-tags" placeholder="${t.tags.length ? '+ tag' : 'Vazio'}" style="flex:1 1 70px;min-width:70px;max-width:180px"><datalist id="dl-tags">${allTags.filter(g => !t.tags.includes(g)).map(g => `<option value="${esc(g)}">`).join('')}</datalist>`),
+    prow('✿', 'Foco da semana', `<label class="pchk"><input type="checkbox" id="ed-focus" ${t.focus ? 'checked' : ''}> +15 XP</label>`),
+    ...fieldsOf(b).map(f => prow(FICON[f.type] || '#', f.name, fieldInput(t, f), f.id) + (E.fedit === f.id ? `<div class="fedit">
+      <input class="pin" id="fe-name" value="${esc(f.name)}" aria-label="Nome do campo">
+      <select class="pin" id="fe-type" aria-label="Tipo">${Object.entries(FTYPES).map(([k, n]) => `<option value="${k}" ${k === f.type ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      <label class="pchk"><input type="checkbox" id="fe-card" ${f.card ? 'checked' : ''}> Mostrar no cartão</label>
+      <span class="sp"></span><button type="button" class="btn danger" id="fe-del">${ic('trash')} Excluir campo</button><button type="button" class="btn" id="fe-ok">Pronto</button></div>` : ''))
+  ];
+  $('#ed-props').innerHTML = rows.join('') + (E.fnew ? `<div class="fedit">
+      <input class="pin" id="fn-name" placeholder="Nome do campo (ex.: Urgência)" aria-label="Nome do novo campo">
+      <select class="pin" id="fn-type" aria-label="Tipo do novo campo">${Object.entries(FTYPES).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>
+      <span class="sp"></span><button type="button" class="btn" id="fn-cancel">Cancelar</button><button type="button" class="btn ok" id="fn-go">Criar campo</button></div>`
+    : `<button type="button" class="addprop" id="fn-open">+ Adicionar campo <span class="hint">(vale para todo o quadro ${esc(b.name)})</span></button>`);
+  if (E.fnew) $('#fn-name').focus();
+}
+function setBoardFields(b, fields) { S.boards[b.id] = { ...S.boards[b.id], fields }; save(); render(); }
+function addField() {
+  const name = $('#fn-name').value.trim(); if (!name) return $('#fn-name').focus();
+  const b = S.boards[E.t.board], f = { id:'f' + rid(), name:name.slice(0, 40), type:$('#fn-type').value, card:false };
+  setBoardFields(b, [...fieldsOf(b), f]); E.fnew = false; drawProps();
+}
+function addTag(v) {
+  v = String(v || '').trim().toLowerCase().replace(/^#/, '').replace(/\s+/g, '-'); if (!v || E.t.tags.includes(v)) return;
+  E.t.tags = [...E.t.tags, v]; touchTask(true); drawProps(); $('#ed-tagin')?.focus();
+}
+
+/* ---- notas: texto simples com um markdown pequeno (listas, negrito, títulos, links) ---- */
+function md(src) {
+  const inline = x => esc(x).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+  let out = '', depth = 0, para = [];
+  const flush = () => { if (para.length) { out += `<p>${para.map(inline).join('<br>')}</p>`; para = []; } };
+  const setDepth = n => { while (depth < n) { out += '<ul>'; depth++; } while (depth > n) { out += '</ul>'; depth--; } };
+  for (const line of String(src || '').replace(/\r/g, '').split('\n')) {
+    const li = line.match(/^(\s*)[-*•]\s+(.*)$/), h = line.match(/^(#{1,3})\s+(.*)$/);
+    if (li) { flush(); setDepth(Math.min(4, Math.floor(li[1].replace(/\t/g, '  ').length / 2) + 1)); out += `<li>${inline(li[2])}</li>`; }
+    else if (h) { flush(); setDepth(0); out += `<h4>${inline(h[2])}</h4>`; }
+    else if (!line.trim()) { flush(); setDepth(0); }
+    else { if (depth) setDepth(0); para.push(line); }
+  }
+  flush(); setDepth(0);
+  return out;
+}
+function drawNotes() {
+  const v = $('#ed-notes-v'); if (!v) return;
+  v.innerHTML = E.t.notes.trim() ? md(E.t.notes) : '<span class="ph">Toque para escrever notas, listas e links…</span>';
+}
+function editNotes() { const ta = $('#ed-notes'), v = $('#ed-notes-v'); v.hidden = true; ta.hidden = false; grow(ta); ta.focus(); }
 function drawVerdict() {
   const t = E.t, el = $('#ed-verdict'); if (!el) return;
   const kind = t.impact >= 3 ? (t.effort <= 2 ? 'Vitória rápida' : 'Grande aposta') : (t.effort <= 2 ? 'Pequena tarefa' : 'Repensar');
-  el.innerHTML = `${quick(t) ? sp('sun', 1) : ''}<b>${kind}</b><span>Valor ${ratio(t).toFixed(1)}</span><span style="margin-left:auto"><b>${calcXp(t)} XP</b> ao concluir</span>`;
+  el.innerHTML = `${quick(t) ? sp('sun', 1) : ''}<b>${kind}</b><span>Valor ${ratio(t).toFixed(1)} (impacto ÷ esforço)</span><span style="margin-left:auto"><b>${calcXp(t)} XP</b> ao concluir</span>`;
 }
 function drawChecks() {
+  const n = E.t.checks.length; $('#ed-ckn').textContent = n ? `${E.t.checks.filter(c => c.d).length}/${n}` : '';
   $('#ed-checks').innerHTML = E.t.checks.map((c, i) => `<div class="ck"><input type="checkbox" data-ck="${i}" ${c.d ? 'checked' : ''} aria-label="Feito"><input type="text" id="ck-${i}" data-ckt="${i}" value="${esc(c.t)}" aria-label="Item"><button type="button" class="rm" data-ckrm="${i}" aria-label="Remover">${ic('x')}</button></div>`).join('');
 }
 function touchTask(now) {
@@ -1170,7 +1270,7 @@ $('#q').addEventListener('input', e => { S.ui.q = e.target.value; render(); });
 /* ---- painel Ordenar e exibir ---- */
 function cardFieldsHtml() {
   const o = cardOpt();
-  return `<div class="cflds">${CARDF.map(([k, n]) => `<button type="button" data-cfld="${k}" aria-pressed="${!!o[k]}">${ic('check')}${n}</button>`).join('')}</div>`;
+  return `<div class="cflds">${CARDF.map(([k, n]) => `<button type="button" data-cfld="${k}" aria-pressed="${!!o[k]}">${ic('check')}${n}</button>`).join('')}${fieldsOf(curBoard()).map(f => `<button type="button" data-cfc="${esc(f.id)}" aria-pressed="${!!f.card}">${ic('check')}${esc(f.name)}</button>`).join('')}</div>`;
 }
 function toggleCardField(b) {
   const k = b.dataset.cfld, o = cardOpt(); o[k] = !o[k];
@@ -1184,12 +1284,12 @@ function drawPop() {
   $('#sortpop').innerHTML = `<div class="ph"><b>Ordenar</b><span class="hint">A 1ª regra manda; empatou, vale a próxima.</span></div>
     <div class="srows">${l.map((s, i) => `<div class="srow" data-i="${i}">
       <span class="sn">${i + 1}º</span>
-      <select class="in" data-sf aria-label="Campo da regra ${i + 1}">${opts(Object.entries(SORTF).filter(([k]) => k === s.f || !used.has(k)).map(([k, f]) => [k, f.n]), s.f)}</select>
-      <select class="in" data-sd aria-label="Direção da regra ${i + 1}">${opts([['desc', SORTF[s.f].d[0]], ['asc', SORTF[s.f].d[1]]], s.d)}</select>
+      <select class="in" data-sf aria-label="Campo da regra ${i + 1}">${opts(allSortFields().filter(([k]) => k === s.f || !used.has(k)), s.f)}</select>
+      <select class="in" data-sd aria-label="Direção da regra ${i + 1}">${opts([['desc', fdef(s.f).d[0]], ['asc', fdef(s.f).d[1]]], s.d)}</select>
       <button type="button" class="ib" data-sup aria-label="Subir regra ${i + 1}" ${i ? '' : 'disabled'}>${ic('up')}</button>
       <button type="button" class="ib" data-sx aria-label="Remover regra ${i + 1}">${ic('x')}</button></div>`).join('')
       || '<p class="hint" style="margin:4px 0">Sem regras: os cartões ficam na ordem em que você arrastar.</p>'}</div>
-    <div class="sacts">${used.size < Object.keys(SORTF).length ? `<button type="button" class="ghostbtn" data-sadd>+ Adicionar regra</button>` : ''}${l.length ? `<button type="button" class="ghostbtn" data-sclr>${ic('trash')} Tirar todas (ordem manual)</button>` : ''}</div>
+    <div class="sacts">${allSortFields().some(([k]) => !used.has(k)) ? `<button type="button" class="ghostbtn" data-sadd>+ Adicionar regra</button>` : ''}${l.length ? `<button type="button" class="ghostbtn" data-sclr>${ic('trash')} Tirar todas (ordem manual)</button>` : ''}</div>
     <div class="spre"><span class="hint">Atalhos</span>${SORT_PRE.map(([n, v], i) => `<button type="button" data-spre="${i}" aria-pressed="${JSON.stringify(v) === cur}">${esc(n)}</button>`).join('')}</div>
     <div class="ph" style="margin-top:14px"><b>Mostrar nos cartões</b></div>${cardFieldsHtml()}`;
 }
@@ -1200,15 +1300,16 @@ $('#sort').addEventListener('click', () => $('#sortpop').hidden ? openPop() : cl
 $('#sortpop').addEventListener('click', e => {
   const el = e.target, l = clone(sorts()), i = +el.closest('[data-i]')?.dataset.i;
   if (el.closest('[data-cfld]')) return toggleCardField(el.closest('[data-cfld]'));
+  const cfc = el.closest('[data-cfc]'); if (cfc) { const b = curBoard(); return setBoardFields(b, fieldsOf(b).map(f => f.id === cfc.dataset.cfc ? { ...f, card:!f.card } : f)); }
   if (el.closest('[data-sx]')) { l.splice(i, 1); return setSorts(l); }
   if (el.closest('[data-sup]')) { [l[i - 1], l[i]] = [l[i], l[i - 1]]; return setSorts(l); }
-  if (el.closest('[data-sadd]')) { const f = Object.keys(SORTF).find(k => !l.some(s => s.f === k)); l.push({ f, d:f === 'due' || f === 'title' || f === 'effort' ? 'asc' : 'desc' }); return setSorts(l); }
+  if (el.closest('[data-sadd]')) { const f = allSortFields().map(([k]) => k).find(k => !l.some(s => s.f === k)); l.push({ f, d:defDir(f) }); return setSorts(l); }
   if (el.closest('[data-sclr]')) return setSorts([]);
   const p = el.closest('[data-spre]'); if (p) return setSorts(clone(SORT_PRE[+p.dataset.spre][1]));
 });
 $('#sortpop').addEventListener('change', e => {
   const el = e.target, l = clone(sorts()), i = +el.closest('[data-i]')?.dataset.i;
-  if (el.matches('[data-sf]')) { l[i] = { f:el.value, d:el.value === 'due' || el.value === 'title' || el.value === 'effort' ? 'asc' : 'desc' }; return setSorts(l); }
+  if (el.matches('[data-sf]')) { l[i] = { f:el.value, d:defDir(el.value) }; return setSorts(l); }
   if (el.matches('[data-sd]')) { l[i].d = el.value; return setSorts(l); }
 });
 document.addEventListener('pointerdown', e => { if (!e.target.closest('.sortw')) closePop(); });
@@ -1274,6 +1375,30 @@ $('#sheet').addEventListener('click', e => {
     const sb = el.closest('.seg button');
     if (sb) { const g = sb.parentElement.id; const v = +sb.dataset.v; if (g === 'ed-imp') E.t.impact = v; if (g === 'ed-eff') E.t.effort = v; sb.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === sb)); return touchTask(true); }
     const rm = el.closest('[data-ckrm]'); if (rm) { E.t.checks.splice(+rm.dataset.ckrm, 1); drawChecks(); return touchTask(true); }
+    const sc = el.closest('.scl button');
+    if (sc) {
+      const key = sc.parentElement.dataset.scl; let v = +sc.dataset.v;
+      if (key === 'impact') E.t.impact = v; else if (key === 'effort') E.t.effort = v;
+      else { const id = key.slice(3); E.t.f = { ...(E.t.f || {}) }; if (E.t.f[id] === v) delete E.t.f[id]; else E.t.f[id] = v; }
+      drawProps(); return touchTask(true);
+    }
+    const tr = el.closest('[data-tagrm]'); if (tr) { E.t.tags = E.t.tags.filter((_, i) => i !== +tr.dataset.tagrm); drawProps(); return touchTask(true); }
+    if (el.closest('#ed-notes-v') && !el.closest('a')) return editNotes();
+    if (el.closest('#fn-open')) { E.fnew = true; E.fedit = null; return drawProps(); }
+    if (el.closest('#fn-cancel')) { E.fnew = false; return drawProps(); }
+    if (el.closest('#fn-go')) return addField();
+    const fe = el.closest('[data-fed]'); if (fe) { E.fedit = E.fedit === fe.dataset.fed ? null : fe.dataset.fed; E.fnew = false; return drawProps(); }
+    if (el.closest('#fe-ok')) { E.fedit = null; return drawProps(); }
+    if (el.closest('#fe-del')) {
+      const btn = el.closest('#fe-del');
+      if (!btn.dataset.sure) { btn.dataset.sure = 1; btn.textContent = 'Confirmar: apagar o campo e os valores'; return; }
+      const b = S.boards[E.t.board], id = E.fedit;
+      setBoardFields(b, fieldsOf(b).filter(f => f.id !== id));
+      for (const x of Object.values(S.tasks)) if (x.f && id in x.f) { const f = { ...x.f }; delete f[id]; S.tasks[x.id] = { ...x, f }; }
+      if (E.t.f) delete E.t.f[id];
+      S.ui.sorts = (S.ui.sorts || []).filter(x => x.f !== 'cf:' + id); saveUi();
+      E.fedit = null; save(); render(); return drawProps();
+    }
     if (el.closest('#ed-done')) { const id = E.t.id; flushTask(); const r = el.getBoundingClientRect(); E = null; closeSheet(); return toggleDone(id, { x:r.left + 40, y:r.top }); }
     if (el.closest('#ed-del')) { const before = clone(S.tasks[E.t.id]); clearTimeout(E.timer); E = null; closeSheet(); delete S.tasks[before.id]; save(); render(); return toast('Tarefa excluída', () => putTask(before)); }
   }
@@ -1337,9 +1462,17 @@ $('#sheet').addEventListener('click', e => {
 dlg.addEventListener('input', e => {
   const el = e.target;
   if (E) {
+    if (el.classList.contains('grow')) grow(el);
     if (el.id === 'ed-title') { E.t.title = el.value; return touchTask(); }
     if (el.id === 'ed-notes') { E.t.notes = el.value; return touchTask(); }
-    if (el.id === 'ed-tags') { E.t.tags = el.value.split(',').map(s => s.trim().toLowerCase()).filter(Boolean); return touchTask(); }
+    if (el.id === 'ed-tagin' && /,$/.test(el.value)) return addTag(el.value.slice(0, -1));
+    if (el.dataset.fv != null && el.type !== 'checkbox' && el.type !== 'date') {
+      E.t.f = { ...(E.t.f || {}) }; const f = fieldById(el.dataset.fv);
+      const v = f?.type === 'num' ? (el.value === '' ? null : +el.value) : el.value.trim() ? el.value : null;
+      if (v == null || Number.isNaN(v)) delete E.t.f[el.dataset.fv]; else E.t.f[el.dataset.fv] = v;
+      return touchTask();
+    }
+    if (el.id === 'fe-name') { const b = S.boards[E.t.board]; setBoardFields(b, fieldsOf(b).map(f => f.id === E.fedit ? { ...f, name:el.value.slice(0, 40) || f.name } : f)); const l = $(`[data-fed="${E.fedit}"] span:last-child`); if (l) l.textContent = el.value; return; }
     if (el.dataset.ckt != null) { E.t.checks[+el.dataset.ckt].t = el.value; return touchTask(); }
   }
   if (BE) {
@@ -1358,9 +1491,18 @@ dlg.addEventListener('input', e => {
 dlg.addEventListener('change', e => {
   const el = e.target;
   if (E) {
+    if (el.dataset.fv != null) {
+      const f = fieldById(el.dataset.fv); E.t.f = { ...(E.t.f || {}) };
+      const v = el.type === 'checkbox' ? el.checked : el.value;
+      if (v === '' || v === false) delete E.t.f[f.id]; else if (f.type !== 'num') E.t.f[f.id] = v;
+      if (f?.type === 'select' && v && !(f.opts || []).includes(v)) { const b = S.boards[E.t.board]; setBoardFields(b, fieldsOf(b).map(x => x.id === f.id ? { ...x, opts:[...(x.opts || []), v] } : x)); }
+      if (el.type === 'checkbox' || f.type === 'url') drawProps();
+      return touchTask(true);
+    }
+    if (el.id === 'ed-tagin') return addTag(el.value);
+    if (el.id === 'fe-type' || el.id === 'fe-card') { const b = S.boards[E.t.board]; setBoardFields(b, fieldsOf(b).map(f => f.id === E.fedit ? { ...f, [el.id === 'fe-type' ? 'type' : 'card']:el.id === 'fe-type' ? el.value : el.checked } : f)); return drawProps(); }
     if (el.id === 'ed-board') {
-      const b = S.boards[el.value]; E.t.board = b.id; E.t.col = b.cols.find(c => !c.done)?.id || b.cols[0].id;
-      $('#ed-col').innerHTML = b.cols.map(c => `<option value="${esc(c.id)}" ${c.id === E.t.col ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+      const b = S.boards[el.value]; E.t.board = b.id; E.t.col = b.cols.find(c => !c.done)?.id || b.cols[0].id; E.fedit = null; drawProps();
       if (!E.isNew) { b.seq = (b.seq || 0) + 1; E.t.num = b.seq; S.boards[b.id] = b; }
       return touchTask(true);
     }
@@ -1376,11 +1518,18 @@ dlg.addEventListener('change', e => {
   if (el.id === 'tr-file' && el.files[0]) { el.files[0].text().then(txt => trelloImport(txt, $('#tr-board').value)); }
   if (BE && el.id === 'be-img' && el.files[0]) { shrinkImage(el.files[0]).then(d => { if (BE) { BE.img = d; drawBoardSheet(); } }, () => toast('Não consegui abrir essa imagem')); }
 });
+dlg.addEventListener('focusout', e => {
+  if (E && e.target.id === 'ed-notes') { e.target.hidden = true; const v = $('#ed-notes-v'); v.hidden = false; drawNotes(); }
+});
 dlg.addEventListener('keydown', e => {
   if (E && e.target.id === 'ed-newck' && e.key === 'Enter') {
     e.preventDefault(); const v = e.target.value.trim(); if (!v) return;
     E.t.checks.push({ t:v, d:false }); e.target.value = ''; drawChecks(); touchTask(true);
   }
+  if (E && e.target.id === 'ed-tagin' && e.key === 'Enter') { e.preventDefault(); return addTag(e.target.value); }
+  if (E && e.target.id === 'fn-name' && e.key === 'Enter') { e.preventDefault(); return addField(); }
+  if (E && (e.target.id === 'fe-name' || e.target.dataset.fv != null) && e.key === 'Enter') { e.preventDefault(); e.target.blur(); return; }
+  if (E && e.target.id === 'ed-notes-v' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); return editNotes(); }
   if (E && e.target.id === 'ed-title' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (E.isNew) createFromEditor(); else closeSheet(); }
 });
 dlg.addEventListener('submit', e => {
