@@ -667,3 +667,35 @@ textarea.pin.grow{resize:none;overflow:hidden;line-height:1.6;font-size:16.5px;m
   .scl button{width:24px}
   .scl .hint{display:none}
 }
+/* ---- lista em tabela (estilo Notion) ---- */
+.tblw{overflow-x:auto;padding:0 0 8px;-webkit-overflow-scrolling:touch}
+.tbl{border-collapse:collapse;width:100%;min-width:760px;font-size:15px}
+.tbl th{position:sticky;top:0;background:var(--panel);z-index:1;text-align:left;padding:0;border-bottom:2px solid var(--line);white-space:nowrap}
+.tbl .th{border:0;background:none;color:var(--mute);font-weight:700;font-size:13.5px;padding:10px 12px;min-height:42px;width:100%;text-align:left;display:flex;align-items:center;gap:6px;cursor:pointer}
+.tbl .th:hover{background:var(--card2);color:var(--ink)}
+.tbl .sa{color:var(--acc);font:800 13px Nunito,sans-serif}
+.tbl td{padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:middle;white-space:nowrap}
+.tbl tbody tr{cursor:pointer}
+.tbl tbody tr:hover td,.tbl tbody tr:focus td{background:var(--card2)}
+.tbl tbody tr:focus{outline:0}
+.tbl td + td,.tbl th + th{border-left:1px solid var(--line)}
+.tbl .c-title{min-width:260px;max-width:420px;white-space:normal;position:sticky;left:0;background:var(--panel);z-index:1}
+.tbl th.c-title{z-index:2}
+.tbl .lt{font-weight:700;overflow-wrap:anywhere}
+.tbl tr.isdone .lt{color:var(--mute);text-decoration:line-through}
+.tbl .c-tags{white-space:normal;min-width:120px}
+.tbl .c-tags .chip{margin:1px 0}
+.tbl .c-plus{width:44px}.tbl .c-plus .th{justify-content:center;font-size:18px}
+.tbl .pill.ok{background:var(--ok);color:#fff}
+.tbl .score{font:800 16px Nunito,sans-serif;color:var(--ok)}
+.lmenu{position:fixed;z-index:70;display:flex;flex-direction:column;padding:8px;max-height:70vh;overflow-y:auto}
+.lmenu .mh{font:600 15px var(--hf);padding:6px 8px 4px}
+.lmenu .mi{display:flex;align-items:center;gap:10px;border:0;background:none;color:var(--ink);font-size:15px;text-align:left;padding:9px 8px;min-height:40px;cursor:pointer}
+.lmenu .mi:hover{background:var(--card2)}
+.lmenu .mi input{width:18px;height:18px;accent-color:var(--ok)}
+.lmenu .mi.hint{cursor:default;font-size:13px;color:var(--mute)}.lmenu .mi.hint:hover{background:none}
+.lmenu .mnew{display:flex;flex-wrap:wrap;gap:6px;padding:4px 6px}
+.lmenu .mnew .pin{flex:1 1 120px;background:var(--card);max-width:none}
+.lmenu .mnew .btn{width:auto;padding:0 14px;min-height:38px}
+@media (max-width:900px){.tbl{min-width:640px;font-size:14px}.tbl .c-title{min-width:180px;max-width:220px}}
+@media (max-width:900px){.lhead{gap:6px 14px}.lhead h2{flex:1 1 100%}}
