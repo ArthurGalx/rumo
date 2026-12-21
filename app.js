@@ -462,10 +462,62 @@ function reward(gained, lvBefore, at, undo) {
 /* ================= domínio: hábitos ================= */
 const habitsSorted = () => Object.values(S.habits).sort((a, b) => (a.order || 0) - (b.order || 0));
 const wd = ts => (new Date(ts).getDay() + 6) % 7; // 0 = segunda
-const sched = (h, ts) => (h.days || [0,1,2,3,4,5,6]).includes(wd(ts)) && dk(ts) >= dk(h.created || 0);
+/* frequência: 'dia' (padrão), 'semana' ou 'mes'. Nos de semana e mês a meta vale para o período inteiro
+   (ex.: investir 1x no mês); o registro continua por dia, e o período soma os dias. */
+const hfreq = h => h.freq === 'semana' || h.freq === 'mes' ? h.freq : 'dia';
+const periodic = h => hfreq(h) !== 'dia';
+const FREQ_TXT = { dia:'por dia', semana:'por semana', mes:'por mês' };
+// diários entram na conta de cada dia; os de semana e mês têm a própria conta
+const sched = (h, ts) => !periodic(h) && (h.days || [0,1,2,3,4,5,6]).includes(wd(ts)) && dk(ts) >= dk(h.created || 0);
 const hval = (h, key) => +(h.log?.[key] || 0);
 const hdone = (h, key) => hval(h, key) >= (h.target || 1);
+function pRange(h, ts) {
+  const f = hfreq(h), d = new Date(startOfDay(ts));
+  if (f === 'semana') { const a = weekStart(ts); return [a, addDays(a, 6)]; }
+  if (f === 'mes') return [new Date(d.getFullYear(), d.getMonth(), 1).getTime(), new Date(d.getFullYear(), d.getMonth() + 1, 0).getTime()];
+  return [d.getTime(), d.getTime()];
+}
+function pval(h, ts) {
+  if (!periodic(h)) return hval(h, dk(ts));
+  const [a, b] = pRange(h, ts), ka = dk(a), kb = dk(b); let n = 0;
+  for (const [k, v] of Object.entries(h.log || {})) if (k >= ka && k <= kb) n += +v || 0;
+  return n;
+}
+const pdone = (h, ts) => pval(h, ts) >= (h.target || 1);
+// dias em que a meta foi batida (nos de semana e mês, o dia em que o período fechou a meta): é aí que entra o XP
+function hReached(h) {
+  const tg = h.target || 1, ks = Object.keys(h.log || {}).sort();
+  if (!periodic(h)) return ks.filter(k => +h.log[k] >= tg);
+  const out = []; let cur = null, n = 0, hit = false;
+  for (const k of ks) {
+    const p = dk(pRange(h, parseDk(k).getTime())[0]);
+    if (p !== cur) { cur = p; n = 0; hit = false; }
+    n += +h.log[k] || 0;
+    if (!hit && n >= tg) { hit = true; out.push(k); }
+  }
+  return out;
+}
+// sequência dos de semana e mês: períodos seguidos com a meta batida (o período atual só conta depois de batido)
+function pStreak(h) {
+  let n = 0, p = pRange(h, Date.now())[0];
+  for (let i = 0; i < 600; i++) {
+    if (dk(pRange(h, p)[1]) < dk(h.created || 0)) break;
+    if (pdone(h, p)) n++; else if (i) break;
+    p = pRange(h, addDays(p, -1))[0];
+  }
+  return n;
+}
+function pBest(h) {
+  let best = 0, cur = 0, p = pRange(h, h.created || Date.now())[0]; const now = pRange(h, Date.now())[0];
+  for (let i = 0; p <= now && i < 600; i++) {
+    if (pdone(h, p)) best = Math.max(best, ++cur); else if (p !== now) cur = 0;
+    p = addDays(pRange(h, p)[1], 1);
+  }
+  return best;
+}
+const streakTxt = (h, n) => hfreq(h) === 'mes' ? n + (n > 1 ? ' meses' : ' mês') : hfreq(h) === 'semana' ? n + (n > 1 ? ' semanas' : ' semana') : n + (n > 1 ? ' dias' : ' dia');
 function hStreak(h) {
+  if (periodic(h)) return pStreak(h);
   let n = 0, d = startOfDay(Date.now());
   for (let i = 0; i < 1500; i++, d = addDays(d, -1)) {
     if (dk(d) < dk(h.created || 0)) break;
@@ -475,6 +527,7 @@ function hStreak(h) {
   return n;
 }
 function hBest(h) {
+  if (periodic(h)) return pBest(h);
   let best = 0, cur = 0, d = startOfDay(h.created || Date.now()); const end = startOfDay(Date.now());
   for (let i = 0; d <= end && i < 3000; i++, d = addDays(d, 1)) {
     if (!sched(h, d)) continue;
@@ -489,11 +542,16 @@ function hDayPct(ts) {
 function bumpHabit(id, key, delta) {
   const before = clone(S.habits[id]); const h = clone(before); const lv = stats().level;
   h.log = h.log || {};
-  const wasDone = hdone(h, key);
+  const at = parseDk(key).getTime(), wasDone = pdone(h, at);
+  // desfazer num hábito de semana ou mês tira do último dia com registro no período
+  if (delta < 0 && periodic(h) && !hval(h, key)) {
+    const [a, b] = pRange(h, at), last = Object.keys(h.log).filter(k => k >= dk(a) && k <= dk(b) && hval(h, k)).sort().pop();
+    if (last) key = last;
+  }
   const v = Math.max(0, hval(h, key) + delta);
   if (v) h.log[key] = v; else delete h.log[key];
   putHabit(h);
-  return { gained: !wasDone && hdone(h, key) ? HABIT_XP : 0, lv, undo: () => putHabit(before) };
+  return { gained: !wasDone && pdone(h, at) ? HABIT_XP : 0, lv, undo: () => putHabit(before) };
 }
 
 /* ================= estatísticas e gamificação ================= */
@@ -521,9 +579,7 @@ function stats() {
   for (const t of done) W(weekStart(t.doneAt)).tasks.push(t);
   // hábitos: XP por dia cumprido e dias perfeitos
   const dayDone = {}; // key -> {sched, done}
-  for (const h of hs) for (const [k, v] of Object.entries(h.log || {})) {
-    if (v >= (h.target || 1)) { const w = W(weekStart(parseDk(k).getTime())); w.hxp += HABIT_XP; w.hdays.add(k); }
-  }
+  for (const h of hs) for (const k of hReached(h)) { const w = W(weekStart(parseDk(k).getTime())); w.hxp += HABIT_XP; w.hdays.add(k); }
   if (hs.length) {
     const first = Math.min(...hs.map(h => startOfDay(h.created || now)));
     for (let d = first, i = 0; d <= startOfDay(now) && i < 3000; d = addDays(d, 1), i++) {
@@ -545,7 +601,7 @@ function stats() {
   const daysXp = Array.from({ length:7 }, (_, i) => {
     const d0 = addDays(ws, i), k = dk(d0);
     const tx = cw.tasks.filter(t => dk(t.doneAt) === k).reduce((s, t) => s + t.xp, 0);
-    const hx = hs.filter(h => hdone(h, k)).length * HABIT_XP;
+    const hx = hs.filter(h => hReached(h).includes(k)).length * HABIT_XP;
     return tx + hx;
   });
   const byBoard = {};
@@ -560,7 +616,7 @@ function stats() {
   for (const k of sortedDays) { const t = parseDk(k).getTime(); run = prev != null && dk(addDays(prev, 1)) === k ? run + 1 : 1; best = Math.max(best, run); prev = t; }
   const level = levelOf(total);
   STC = { total, level, from:lvlXp(level), to:lvlXp(level + 1), week:cw, ws, daysXp, byBoard, streak, best,
-    doneCount:done.length, qwCount:done.filter(quick).length, weeksHit, habitBest:Math.max(0, ...hs.map(hBest)),
+    doneCount:done.length, qwCount:done.filter(quick).length, weeksHit, habitBest:Math.max(0, ...hs.filter(h => !periodic(h)).map(hBest)),
     perfectTotal:Object.values(dayDone).filter(Boolean).length };
   return STC;
 }
@@ -687,7 +743,7 @@ function drawSide() {
     const n = Object.values(S.tasks).filter(t => t.board === b.id && !isDone(t)).length;
     const bg = thOf(b.bg).field;
     return `<button type="button" data-b="${esc(b.id)}" aria-current="${b.id === cur && S.ui.view !== 'semana' && S.ui.view !== 'habitos'}"><span class="dot" style="background:${bg}"></span><span class="nm">${esc(b.name)}</span><span class="ct">${n}</span></button>`;
-  }).join('') + `<button type="button" data-v="habitos" aria-current="${S.ui.view === 'habitos'}"><span class="dot" style="background:${HC[1]}"></span><span class="nm">Hábitos</span><span class="ct">${habitsSorted().filter(h => sched(h, Date.now()) && !hdone(h, dk(Date.now()))).length}</span></button>`;
+  }).join('') + `<button type="button" data-v="habitos" aria-current="${S.ui.view === 'habitos'}"><span class="dot" style="background:${HC[1]}"></span><span class="nm">Hábitos</span><span class="ct">${habitsSorted().filter(h => periodic(h) ? !pdone(h, Date.now()) : sched(h, Date.now()) && !hdone(h, dk(Date.now()))).length}</span></button>`;
 }
 function drawTop() {
   const v = S.ui.view, b = curBoard(), st = stats();
@@ -941,18 +997,29 @@ function vHabits() {
     return `<button type="button" class="hd${d === sel ? ' sel' : ''}" data-hday="${dk(d)}" ${fut ? 'disabled' : ''}><small>${DSEM[i]}</small>${ring(p ?? 0, new Date(d).getDate(), 34)}</button>`;
   }).join('');
   const todays = hs.filter(h => sched(h, sel));
-  const cards = todays.map(h => {
-    const v = hval(h, key), tg = h.target || 1, done = v >= tg, pct = Math.min(100, v / tg * 100), s = hStreak(h);
+  const card = h => {
+    const per = periodic(h), v = per ? pval(h, sel) : hval(h, key), tg = h.target || 1, done = v >= tg, pct = Math.min(100, v / tg * 100), s = hStreak(h);
+    const when = hfreq(h) === 'semana' ? ' nesta semana' : hfreq(h) === 'mes' ? ' em ' + new Date(sel).toLocaleDateString('pt-BR', { month:'long' }) : '';
     return `<div class="hab${done ? ' ok' : ''}" style="--hc:${esc(h.color)}"><i class="fill" style="width:${pct}%"></i>
-      <span class="hic">${sp(h.icon || 'leaf', 2)}</span><button type="button" class="hmain" data-hedit="${esc(h.id)}"><b>${esc(h.name)}</b><small>${tg > 1 ? `${v}/${tg}${h.unit ? ' ' + esc(h.unit) : ''}` : done ? 'Feito' : 'A fazer'}</small></button>
-      <span class="hst">${s ? sp('sun', 1) + s + (s > 1 ? ' dias' : ' dia') : ''}</span>
+      <span class="hic">${sp(h.icon || 'leaf', 2)}</span><button type="button" class="hmain" data-hedit="${esc(h.id)}"><b>${esc(h.name)}</b><small>${tg > 1 ? `${v}/${tg}${h.unit ? ' ' + esc(h.unit) : ''}${when}` : (done ? 'Feito' : 'A fazer') + when}</small></button>
+      <span class="hst">${s ? sp('sun', 1) + streakTxt(h, s) : ''}</span>
       ${tg > 1 && v > 0 && !done ? `<button type="button" class="hbtn mn" data-hinc="${esc(h.id)}" data-d="-1" aria-label="Diminuir">${ic('minus')}</button>` : ''}
       <button type="button" class="hbtn" data-hinc="${esc(h.id)}" data-d="${done ? (tg > 1 ? -(h.step || 1) : -1) : (h.step || 1)}" aria-label="${done ? 'Desfazer' : 'Marcar'}">${ic(done ? 'check' : 'plus')}</button></div>`;
-  }).join('');
+  };
+  const cards = todays.map(card).join('');
+  // de semana e mês: aparecem em todo dia do período, numa lista própria
+  const live = h => dk(pRange(h, sel)[1]) >= dk(h.created || 0);
+  const wk = hs.filter(h => hfreq(h) === 'semana' && live(h)), mo = hs.filter(h => hfreq(h) === 'mes' && live(h));
+  const pgroup = (list, title) => list.length ? `<h3 class="hh hh2">${title}<small>${list.filter(h => pdone(h, sel)).length}/${list.length} feitos</small></h3><div class="habs">${list.map(card).join('')}</div>` : '';
   // relatório semanal
   const days = Array.from({ length:7 }, (_, i) => addDays(ws, i));
   let sc = 0, dn = 0, total = 0;
   const rows = hs.map(h => {
+    if (periodic(h)) {
+      const cells = days.map(d => `<td><span class="sq" style="--hc:${esc(h.color)};opacity:${hval(h, dk(d)) ? 1 : .16}"></span></td>`).join('');
+      if (hReached(h).some(k => k >= dk(ws) && k <= dk(addDays(ws, 6)))) total++;
+      return `<tr><th>${esc(h.name)} <small class="hfq">${h.target || 1}× ${FREQ_TXT[hfreq(h)]}</small></th>${cells}<td>${pdone(h, hfreq(h) === 'mes' ? Math.min(addDays(ws, 6), today) : ws) ? sp('flower', 1) : ''}</td></tr>`;
+    }
     let all = true, any = false;
     const cells = days.map(d => {
       const k = dk(d);
@@ -964,7 +1031,7 @@ function vHabits() {
     return `<tr><th>${esc(h.name)}</th>${cells}<td>${any && all ? sp('flower', 1) : ''}</td></tr>`;
   }).join('');
   const perfectDays = days.filter(d => d <= today && hs.some(h => sched(h, d)) && hs.filter(h => sched(h, d)).every(h => hdone(h, dk(d))));
-  const best = Math.max(0, ...hs.map(hBest));
+  const best = Math.max(0, ...hs.filter(h => !periodic(h)).map(hBest)); // em dias: só os diários
   const SUG = HSUG;
   return `<div class="hb">
     <section class="hcol">
@@ -972,7 +1039,8 @@ function vHabits() {
         <div class="hstrip">${strip}</div>
         <button type="button" class="ib" data-hweek="7" aria-label="Próxima semana" ${addDays(ws, 7) > today ? 'disabled' : ''}>${ic('right')}</button></div>
       <h2 class="hh">${sel === today ? 'Hoje' : new Date(sel).toLocaleDateString('pt-BR', { weekday:'long', day:'numeric', month:'long' })}<small>${todays.filter(h => hdone(h, key)).length}/${todays.length} feitos · +${HABIT_XP} XP cada</small></h2>
-      <div class="habs">${cards || (hs.length ? '<p class="hnone">Nenhum hábito marcado para este dia.</p>' : '')}</div>
+      <div class="habs">${cards || (hs.length ? '<p class="hnone">Nenhum hábito diário para este dia.</p>' : '')}</div>
+      ${pgroup(wk, 'Nesta semana')}${pgroup(mo, 'Neste mês')}
       ${hs.length < 3 ? `<div class="hsug"><span>Comece com um destes:</span>${SUG.filter(s => !hs.some(h => h.name === s[0])).map((s, i) => `<button type="button" data-sug="${HSUG.findIndex(x => x[0] === s[0])}">${sp(s[5], 1)} ${s[0]}</button>`).join('')}</div>` : ''}
       <button type="button" class="ghostbtn hnew" data-act="hnew">+ Novo hábito</button>
     </section>
@@ -1210,14 +1278,15 @@ function openHabit(id, preset) {
   openSheet(`<form id="he" autocomplete="off">
     <div class="dh"><h2>${isNew ? 'Novo hábito' : 'Editar hábito'}</h2><button type="button" class="ib x" data-close aria-label="Fechar">${ic('x')}</button></div>
     <label class="fld"><span>Nome</span><input id="he-name" class="in" value="${esc(h.name)}" placeholder="Ex.: Beber água, Ler, Caminhar" autofocus></label>
-    <div class="two"><label class="fld"><span>Meta por dia</span><input id="he-target" class="in" type="number" min="1" inputmode="numeric" value="${h.target}"></label>
+    <div class="fld"><span>Frequência</span>${segT('he-freq', ['dia', 'semana', 'mes'], hfreq(h), ['Todo dia', 'Na semana', 'No mês'])}</div>
+    <div class="two"><label class="fld"><span id="he-tlbl">Meta ${FREQ_TXT[hfreq(h)]}</span><input id="he-target" class="in" type="number" min="1" inputmode="numeric" value="${h.target}"></label>
       <label class="fld"><span>Unidade (opcional)</span><input id="he-unit" class="in" value="${esc(h.unit)}" placeholder="ml, min, páginas"></label></div>
     <label class="fld"><span>Quanto soma cada toque no +</span><input id="he-step" class="in" type="number" min="1" inputmode="numeric" value="${h.step || 1}"></label>
-    <div class="fld"><span>Dias da semana</span><div class="seg" style="grid-template-columns:repeat(7,minmax(0,1fr))" id="he-days">${DSEM.map((d, i) => `<button type="button" data-v="${i}" aria-pressed="${h.days.includes(i)}"><b style="font-size:14px">${d}</b></button>`).join('')}</div></div>
+    <div class="fld" id="he-daysf" ${periodic(h) ? 'hidden' : ''}><span>Dias da semana</span><div class="seg" style="grid-template-columns:repeat(7,minmax(0,1fr))" id="he-days">${DSEM.map((d, i) => `<button type="button" data-v="${i}" aria-pressed="${h.days.includes(i)}"><b style="font-size:14px">${d}</b></button>`).join('')}</div></div>
     <div class="fld"><span>Ícone</span><div class="icons" id="he-icon">${(window.PX ? PX.names : []).filter(n => n !== 'seed').map(n => `<button type="button" data-v="${n}" aria-pressed="${(h.icon || 'leaf') === n}" aria-label="${n}">${sp(n, 2)}</button>`).join('')}</div></div>
     <div class="fld"><span>Cor</span>${swatches('he-color', HC.map(c => [c, c, c]), h.color)}</div>
     ${isNew ? '' : `<label class="fld"><span>Registro de ${fmtD(parseDk(key))}</span><input id="he-val" class="in" type="number" min="0" inputmode="numeric" value="${hval(h, key)}" data-key="${key}"></label>
-      <p class="hint">Sequência atual: ${hStreak(h)} · melhor: ${hBest(h)} · dias cumpridos: ${Object.entries(h.log || {}).filter(([, v]) => v >= h.target).length}</p>`}
+      <p class="hint">Sequência atual: ${streakTxt(h, hStreak(h))} · melhor: ${streakTxt(h, hBest(h))} · ${periodic(h) ? 'períodos cumpridos' : 'dias cumpridos'}: ${hReached(h).length}</p>`}
     <div class="foot"><button type="submit" class="primary">${isNew ? 'Criar hábito' : 'Salvar'}</button>${isNew ? '' : `<button type="button" class="btn danger" id="he-del">${ic('trash')} Excluir</button>`}<span class="sp"></span><button type="button" class="btn" data-close>Cancelar</button></div>
   </form>`, () => { HE = null; });
 }
@@ -1691,6 +1760,10 @@ $('#sheet').addEventListener('click', e => {
   }
   // hábito
   if (HE) {
+    const fq = el.closest('#he-freq button'); if (fq) {
+      HE.freq = fq.dataset.v; $('#he-freq').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === fq));
+      $('#he-tlbl').textContent = 'Meta ' + FREQ_TXT[HE.freq]; $('#he-daysf').hidden = HE.freq !== 'dia'; return;
+    }
     const d = el.closest('#he-days button'); if (d) { const i = +d.dataset.v; HE.days = HE.days.includes(i) ? HE.days.filter(x => x !== i) : [...HE.days, i].sort(); if (!HE.days.length) HE.days = [i]; $('#he-days').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', HE.days.includes(+b.dataset.v))); return; }
     const hi2 = el.closest('#he-icon button'); if (hi2) { HE.icon = hi2.dataset.v; $('#he-icon').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === hi2)); return; }
     const c = el.closest('#he-color button'); if (c) { HE.color = c.dataset.v; $('#he-color').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === c)); return; }
