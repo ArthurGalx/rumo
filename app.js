@@ -56,13 +56,17 @@ const EARTH = ['#6e7b3a','#b5533c','#5d6f94','#7b6d9c','#b07d24','#3f7f78','#9c5
 const IMP = ['', 'Mínimo', 'Pequeno', 'Médio', 'Grande', 'Enorme'];
 const EFF = ['', 'Minutos', '1 hora', 'Meio dia', 'Dias', 'Semanas'];
 const LVL = ['Semente','Broto','Muda','Jardineiro','Horticultor','Guardião do bosque','Druida solar','Arquiteto verde','Lenda da floresta','Espírito da terra'];
-const DEF = { mode:'auto', acc:'#b5533c', dense:false, goal:300, showXp:true };
+const DEF = { mode:'auto', acc:'#b5533c', dense:false, goal:300 };
+// o que aparece no rodapé do cartão (personalizável)
+const CARDF = [['tags', 'Tags'], ['imp', 'Impacto'], ['eff', 'Esforço'], ['due', 'Prazo'], ['ck', 'Checklist'], ['key', 'Código (TRB-12)'], ['xp', 'XP']];
+const CARD_DEF = { tags:true, imp:true, eff:true, due:true, ck:true, key:false, xp:false };
+const cardOpt = () => ({ ...CARD_DEF, ...(S.profile.card || {}) });
 const KEY = 'rumo.v1', UIKEY = 'rumo.ui';
 const HABIT_XP = 8;
 
 /* ================= estado ================= */
 const S = { boards:{}, tasks:{}, habits:{}, profile:{...DEF}, del:{},
-  ui:{ board:null, view:'quadro', sort:'valor', q:'', tag:'', all:false, hideDone:true, hday:null } };
+  ui:{ board:null, view:'quadro', sorts:null, q:'', tag:'', all:false, hideDone:true, hday:null } };
 
 function load() {
   try {
@@ -71,6 +75,8 @@ function load() {
     S.started = !!d;
   } catch { S.started = false; }
   try { Object.assign(S.ui, JSON.parse(localStorage.getItem(UIKEY) || '{}')); } catch {}
+  if (!Array.isArray(S.ui.sorts)) S.ui.sorts = clone(SORT_PRE[{ razao:1, prazo:2, manual:3 }[S.ui.sort] || 0][1]);
+  delete S.ui.sort;
   for (const t of Object.values(S.tasks)) normTask(t);
   snap();
 }
@@ -261,11 +267,39 @@ const keyOf = t => (S.boards[t.board]?.key || 'T') + '-' + (t.num || '?');
 const ratio = t => t.impact / t.effort;
 
 const CMP = {
-  valor: (a, b) => b.impact - a.impact || a.effort - b.effort || (a.order || 0) - (b.order || 0),
-  razao: (a, b) => ratio(b) - ratio(a) || b.impact - a.impact || (a.order || 0) - (b.order || 0),
-  prazo: (a, b) => (a.due || '9999') .localeCompare(b.due || '9999') || CMP.valor(a, b),
-  manual: (a, b) => (a.order || 0) - (b.order || 0)
+  valor: (a, b) => b.impact - a.impact || a.effort - b.effort || (a.order || 0) - (b.order || 0)
 };
+/* Ordenação em camadas, como no Notion: a 1ª regra decide; empatou, passa para a 2ª, e assim por diante.
+   Sem nenhuma regra, vale a ordem manual (arrastar). */
+const SORTF = {
+  impact: { n:'Impacto', v:t => t.impact, d:['Maior → menor', 'Menor → maior'] },
+  effort: { n:'Esforço', v:t => t.effort, d:['Maior → menor', 'Menor → maior'] },
+  ratio:  { n:'Impacto ÷ esforço', v:ratio, d:['Maior → menor', 'Menor → maior'] },
+  due:    { n:'Prazo', v:t => t.due || null, d:['Mais distante primeiro', 'Mais próximo primeiro'] },
+  created:{ n:'Data de criação', v:t => t.created || 0, d:['Mais nova primeiro', 'Mais antiga primeiro'] },
+  title:  { n:'Título', v:t => t.title.toLocaleLowerCase('pt-BR'), d:['Z → A', 'A → Z'] },
+  xp:     { n:'XP', v:calcXp, d:['Maior → menor', 'Menor → maior'] }
+};
+const SORT_PRE = [
+  ['Maior impacto, menor esforço', [{ f:'impact', d:'desc' }, { f:'effort', d:'asc' }]],
+  ['Melhor impacto ÷ esforço', [{ f:'ratio', d:'desc' }, { f:'impact', d:'desc' }]],
+  ['Prazo mais próximo', [{ f:'due', d:'asc' }, { f:'impact', d:'desc' }, { f:'effort', d:'asc' }]],
+  ['Ordem manual', []]
+];
+const sorts = () => (S.ui.sorts || []).filter(s => SORTF[s.f]);
+function cmpSorts(list = sorts()) {
+  return (a, b) => {
+    for (const s of list) {
+      const f = SORTF[s.f], x = f.v(a), y = f.v(b);
+      if (x === y) continue;
+      if (x == null) return 1; if (y == null) return -1;           // sem prazo vai sempre para o fim
+      const c = typeof x === 'string' ? x.localeCompare(y, 'pt-BR') : x - y;
+      if (c) return s.d === 'desc' ? -c : c;
+    }
+    return (a.order || 0) - (b.order || 0);
+  };
+}
+const sortSummary = () => { const l = sorts(); return l.length ? l.map(s => SORTF[s.f].n + (s.d === 'desc' ? ' ↓' : ' ↑')).join(', ') : 'Ordem manual'; };
 function matches(t) {
   const q = S.ui.q.trim().toLowerCase();
   if (S.ui.tag && !t.tags.includes(S.ui.tag)) return false;
@@ -275,7 +309,7 @@ function matches(t) {
 function colTasks(b, c) {
   const l = Object.values(S.tasks).filter(t => t.board === b.id && t.col === c.id && matches(t));
   if (c.done) return l.sort((x, y) => (y.doneAt || 0) - (x.doneAt || 0) || (y.order || 0) - (x.order || 0));
-  return l.sort(CMP[S.ui.sort] || CMP.valor);
+  return l.sort(cmpSorts());
 }
 function newTask(b, colId, raw) {
   const p = parseQuick(raw);
@@ -473,7 +507,7 @@ function applyTheme() {
   body.classList.toggle('m-light', p.mode === 'light');
   body.classList.toggle('m-dark', p.mode === 'dark');
   body.classList.toggle('dense', !!p.dense);
-  body.classList.toggle('noxp', !p.showXp);
+  body.classList.toggle('noxp', !cardOpt().xp);
   body.style.setProperty('--acc', p.acc);
   body.style.setProperty('--acc-ink', lum(p.acc) > .45 ? '#16171b' : '#ffffff');
   const b = curBoard(), view = S.ui.view, home = view === 'semana' || view === 'habitos';
@@ -561,9 +595,12 @@ function drawTop() {
   $('#bname').textContent = v === 'semana' ? 'Sua semana' : v === 'habitos' ? 'Hábitos' : (b?.name || 'Rumo');
   document.querySelectorAll('#tabs button,#bnav button[data-v]').forEach(x => x.setAttribute('aria-current', x.dataset.v === v));
   $('#lvchip').innerHTML = `${ic('trophy')}Nv ${st.level}`;
-  $('#sort').value = S.ui.sort;
-  const showSort = v === 'quadro' || v === 'lista';
-  $('#sort').hidden = !showSort;
+  const showSort = v === 'quadro' || v === 'lista', n = sorts().length;
+  $('.sortw').hidden = !showSort; if (!showSort) closePop();
+  $('#sortlbl').textContent = sortSummary();
+  $('#sort').title = 'Ordenar e exibir: ' + sortSummary();
+  $('#sort').dataset.n = n || '';
+  if (!$('#sortpop').hidden) drawPop();
   $('.search').hidden = v === 'semana' || v === 'habitos';
   $('#tagbar').innerHTML = S.ui.tag ? `<button type="button" id="cleartag">#${esc(S.ui.tag)} ✕</button>` : '';
   $('#add span').textContent = v === 'habitos' ? 'Hábito' : 'Tarefa';
@@ -573,11 +610,17 @@ function cardHtml(t) {
   const done = isDone(t), b = S.boards[t.board];
   const due = t.due ? parseDk(t.due) : null, late = due && !done && due.getTime() < startOfDay(Date.now());
   const ck = t.checks.length ? `<span>${t.checks.filter(c => c.d).length}/${t.checks.length}</span>` : '';
-  const pips = (n, cls, lab) => `<span class="pips ${cls}" title="${lab} ${n} de 5"><em>${lab[0]}</em>${[1,2,3,4,5].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>`;
+  const o = cardOpt();
+  const meter = (n, cls, lab) => `<span class="mt ${cls}" title="${lab} ${n} de 5"><em>${lab}</em><b>${n}</b><i style="--v:${n}"></i></span>`;
+  const chips = (t.focus ? `<span class="chip" style="background:#5a3418">${sp('flower', 1)}Foco</span>` : '') + (quick(t) ? `<span class="chip qw">${sp('sun', 1)}Vitória rápida</span>` : '')
+    + (o.tags ? t.tags.map(g => `<span class="chip" style="background:${tagColor(g)}" data-tag="${esc(g)}">${esc(g)}</span>`).join('') : '');
+  const xp = done ? (t.xp ? '+' + t.xp + ' XP' : '') : calcXp(t) + ' XP';
+  const foot = (o.key ? `<span class="key">${esc(keyOf(t))}</span>` : '') + (o.imp ? meter(t.impact, 'mi', 'Impacto') : '') + (o.eff ? meter(t.effort, 'me', 'Esforço') : '')
+    + (o.due && due ? `<span class="due${late ? ' late' : ''}">${fmtD(due)}</span>` : '') + (o.ck ? ck : '') + (o.xp && xp ? `<span class="xp">${xp}</span>` : '');
   return `<article class="card${done ? ' done' : ''}" data-t="${esc(t.id)}" tabindex="0" aria-label="${esc(t.title)}">
-    ${t.tags.length || quick(t) || t.focus ? `<div class="chips">${t.focus ? `<span class="chip" style="background:#5a3418">${sp('flower', 1)}Foco</span>` : ''}${quick(t) ? `<span class="chip qw">${sp('sun', 1)}Vitória rápida</span>` : ''}${t.tags.map(g => `<span class="chip" style="background:${tagColor(g)}" data-tag="${esc(g)}">${esc(g)}</span>`).join('')}</div>` : ''}
+    ${chips ? `<div class="chips">${chips}</div>` : ''}
     <div class="cm"><button type="button" class="chk" data-act="chk" aria-label="${done ? 'Reabrir' : 'Concluir'}">${ic('check')}</button><p>${esc(t.title)}</p></div>
-    <div class="cf"><span class="key">${esc(keyOf(t))}</span>${pips(t.impact, 'i', 'Impacto')}${pips(t.effort, 'e', 'Esforço')}${due ? `<span class="due${late ? ' late' : ''}">${fmtD(due)}</span>` : ''}${ck}<span class="xp">${done ? (t.xp ? '+' + t.xp : '') : calcXp(t)} XP</span></div>
+    ${foot ? `<div class="cf">${foot}</div>` : ''}
   </article>`;
 }
 function vBoard() {
@@ -595,7 +638,8 @@ function vBoard() {
 function listTasks() {
   let l = Object.values(S.tasks).filter(t => (S.ui.all || t.board === S.ui.board) && matches(t));
   if (S.ui.hideDone) l = l.filter(t => !isDone(t));
-  return l.sort((a, b) => isDone(a) - isDone(b) || (CMP[S.ui.sort] || CMP.valor)(a, b));
+  const c = cmpSorts();
+  return l.sort((a, b) => isDone(a) - isDone(b) || c(a, b));
 }
 function vList() {
   const l = listTasks();
@@ -878,8 +922,8 @@ function openSettings() {
       <div style="margin-top:8px">${seg('st-hmode', ['cor', 'paisagem'], p.homeMode || 'cor', ['Cor e símbolos', 'Paisagem ilustrada']).replace(/<b>(cor|paisagem)<\/b>/g, '')}</div></div>
     <div class="fld"><span>Cor de destaque</span>${swatches('st-acc', ACC.map(([c, n]) => [c, c, n]), p.acc)}</div>
     <div class="fld"><span>Cartões</span>${seg('st-dense', ['false', 'true'], String(!!p.dense), ['Confortáveis', 'Compactos']).replace(/<b>(true|false)<\/b>/g, '')}</div>
-    <div class="two"><label class="fld"><span>Meta de XP por semana</span><input id="st-goal" class="in" type="number" min="50" step="10" inputmode="numeric" value="${p.goal}"></label>
-      <div class="fld"><span>XP nos cartões</span>${seg('st-xp', ['true', 'false'], String(!!p.showXp), ['Mostrar', 'Ocultar']).replace(/<b>(true|false)<\/b>/g, '')}</div></div>
+    <div class="fld"><span>O que aparece nos cartões</span>${cardFieldsHtml()}</div>
+    <label class="fld"><span>Meta de XP por semana</span><input id="st-goal" class="in" type="number" min="50" step="10" inputmode="numeric" value="${p.goal}" style="max-width:200px"></label>
     ${syncBox()}
     ${trelloBox()}
     <div class="fld"><span>Backup</span><p class="hint" style="margin:0 0 6px">${SY.cfg.token ? 'Além da sincronização, vale' : 'Seus dados ficam só neste aparelho. Vale'} baixar um backup de vez em quando.</p>
@@ -926,21 +970,33 @@ function trelloImport(txt, boardId) {
   const checks = {};
   for (const cl of d.checklists || []) (checks[cl.idCard] ||= []).push(...(cl.checkItems || []).sort((x, y) => (x.pos || 0) - (y.pos || 0)).map(i => ({ t:String(i.name), d:i.state === 'complete' })));
   const labelsById = Object.fromEntries((d.labels || []).map(l => [l.id, l]));
+  const tagsOf = c => {
+    const labels = (c.labels && c.labels.length ? c.labels : (c.idLabels || []).map(id => labelsById[id]).filter(Boolean)).map(l => l.name || '').filter(Boolean);
+    const imps = [], tags = [];
+    for (const n of labels) { const k = fold(n); if (IMP_LABEL[k]) imps.push(IMP_LABEL[k]); else tags.push(n.toLowerCase().trim().replace(/\s+/g, '-')); }
+    return { impact:imps.length ? Math.max(...imps) : 3, tags:[...new Set(tags)] };
+  };
+  // cartões já importados por uma versão antiga, que tirava os acentos das tags: corrige só isso
+  let fixed = 0;
+  const byTrello = Object.fromEntries(Object.values(S.tasks).filter(t => t.trello).map(t => [t.trello, t]));
+  for (const c of d.cards) {
+    const t = byTrello[c.id]; if (!t) continue;
+    const good = tagsOf(c).tags, nt = t.tags.map(g => good.find(x => x !== g && fold(x) === g) || g);
+    if (nt.join() !== t.tags.join()) { S.tasks[t.id] = { ...t, tags:nt }; fixed++; }
+  }
+  if (fixed) save();
   const cards = d.cards.filter(c => !c.closed && colOf[c.idList] && !have.has(c.id))
     .sort((x, y) => lists.findIndex(l => l.id === x.idList) - lists.findIndex(l => l.id === y.idList) || (x.pos || 0) - (y.pos || 0));
   const base = Math.max(0, ...Object.values(S.tasks).map(t => t.order || 0));
   const added = [];
   cards.forEach((c, i) => {
-    const labels = (c.labels && c.labels.length ? c.labels : (c.idLabels || []).map(id => labelsById[id]).filter(Boolean)).map(l => l.name || '').filter(Boolean);
-    const imps = [], tags = [];
-    for (const n of labels) { const k = fold(n); if (IMP_LABEL[k]) imps.push(IMP_LABEL[k]); else tags.push(n.toLowerCase().trim().replace(/\s+/g, '-')); }
-    const impact = imps.length ? Math.max(...imps) : 3;
+    const { impact, tags } = tagsOf(c);
     b.seq = (b.seq || 0) + 1;
     const due = c.due ? dk(Date.parse(c.due)) : '';
-    added.push(normTask({ id:rid() + i, board:b.id, col:colOf[c.idList], title:String(c.name || 'Sem título').slice(0, 300), impact, effort:3, tags:[...new Set(tags)],
+    added.push(normTask({ id:rid() + i, board:b.id, col:colOf[c.idList], title:String(c.name || 'Sem título').slice(0, 300), impact, effort:3, tags,
       checks:checks[c.id] || [], notes:String(c.desc || ''), due, order:base + i + 1, num:b.seq, created:Date.parse(c.dateLastActivity) || Date.now(), trello:c.id }));
   });
-  if (!added.length) return toast(cards.length === 0 && have.size ? 'Nada novo: esses cartões já foram importados' : 'Nenhum cartão aberto encontrado');
+  if (!added.length) { if (fixed) { closeSheet(); render(); } return toast(fixed ? `Acentos das tags corrigidos em ${fixed} cartões` : cards.length === 0 && have.size ? 'Nada novo: esses cartões já foram importados' : 'Nenhum cartão aberto encontrado'); }
   // cartões que chegam em coluna concluída ficam concluídos, mas sem XP: não inventamos histórico
   S.boards[b.id] = b; added.forEach(t => S.tasks[t.id] = t);
   S.ui.board = b.id; save(); closeSheet(); go('quadro');
@@ -1036,7 +1092,7 @@ function endDrag(cancel) {
       const o = el => el ? (S.tasks[el.dataset.t]?.order || 0) : null;
       const p = o(d.el.previousElementSibling), n = o(d.el.nextElementSibling);
       const order = p != null && n != null ? (p + n) / 2 : p != null ? p + 1 : n != null ? n - 1 : 0;
-      if (t.col !== colId || S.ui.sort === 'manual') {
+      if (t.col !== colId || !sorts().length) {
         const lv = stats().level;
         const gained = moveTask(t, colId, order);
         putTask(t);
@@ -1111,7 +1167,52 @@ $('#bsw').onclick = () => {
   if (curBoard()) openBoard(curBoard().id);
 };
 $('#q').addEventListener('input', e => { S.ui.q = e.target.value; render(); });
-$('#sort').addEventListener('change', e => { S.ui.sort = e.target.value; render(); });
+/* ---- painel Ordenar e exibir ---- */
+function cardFieldsHtml() {
+  const o = cardOpt();
+  return `<div class="cflds">${CARDF.map(([k, n]) => `<button type="button" data-cfld="${k}" aria-pressed="${!!o[k]}">${ic('check')}${n}</button>`).join('')}</div>`;
+}
+function toggleCardField(b) {
+  const k = b.dataset.cfld, o = cardOpt(); o[k] = !o[k];
+  S.profile.card = o; save(); render();
+  document.querySelectorAll(`[data-cfld="${k}"]`).forEach(x => x.setAttribute('aria-pressed', o[k]));
+}
+const opts = (pairs, cur) => pairs.map(([v, n]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
+function drawPop() {
+  const l = sorts(), used = new Set(l.map(s => s.f));
+  const cur = JSON.stringify(l);
+  $('#sortpop').innerHTML = `<div class="ph"><b>Ordenar</b><span class="hint">A 1ª regra manda; empatou, vale a próxima.</span></div>
+    <div class="srows">${l.map((s, i) => `<div class="srow" data-i="${i}">
+      <span class="sn">${i + 1}º</span>
+      <select class="in" data-sf aria-label="Campo da regra ${i + 1}">${opts(Object.entries(SORTF).filter(([k]) => k === s.f || !used.has(k)).map(([k, f]) => [k, f.n]), s.f)}</select>
+      <select class="in" data-sd aria-label="Direção da regra ${i + 1}">${opts([['desc', SORTF[s.f].d[0]], ['asc', SORTF[s.f].d[1]]], s.d)}</select>
+      <button type="button" class="ib" data-sup aria-label="Subir regra ${i + 1}" ${i ? '' : 'disabled'}>${ic('up')}</button>
+      <button type="button" class="ib" data-sx aria-label="Remover regra ${i + 1}">${ic('x')}</button></div>`).join('')
+      || '<p class="hint" style="margin:4px 0">Sem regras: os cartões ficam na ordem em que você arrastar.</p>'}</div>
+    <div class="sacts">${used.size < Object.keys(SORTF).length ? `<button type="button" class="ghostbtn" data-sadd>+ Adicionar regra</button>` : ''}${l.length ? `<button type="button" class="ghostbtn" data-sclr>${ic('trash')} Tirar todas (ordem manual)</button>` : ''}</div>
+    <div class="spre"><span class="hint">Atalhos</span>${SORT_PRE.map(([n, v], i) => `<button type="button" data-spre="${i}" aria-pressed="${JSON.stringify(v) === cur}">${esc(n)}</button>`).join('')}</div>
+    <div class="ph" style="margin-top:14px"><b>Mostrar nos cartões</b></div>${cardFieldsHtml()}`;
+}
+function openPop() { drawPop(); $('#sortpop').hidden = false; $('#sort').setAttribute('aria-expanded', 'true'); }
+function closePop() { const p = $('#sortpop'); if (p && !p.hidden) { p.hidden = true; $('#sort').setAttribute('aria-expanded', 'false'); } }
+const setSorts = l => { S.ui.sorts = l; saveUi(); render(); };
+$('#sort').addEventListener('click', () => $('#sortpop').hidden ? openPop() : closePop());
+$('#sortpop').addEventListener('click', e => {
+  const el = e.target, l = clone(sorts()), i = +el.closest('[data-i]')?.dataset.i;
+  if (el.closest('[data-cfld]')) return toggleCardField(el.closest('[data-cfld]'));
+  if (el.closest('[data-sx]')) { l.splice(i, 1); return setSorts(l); }
+  if (el.closest('[data-sup]')) { [l[i - 1], l[i]] = [l[i], l[i - 1]]; return setSorts(l); }
+  if (el.closest('[data-sadd]')) { const f = Object.keys(SORTF).find(k => !l.some(s => s.f === k)); l.push({ f, d:f === 'due' || f === 'title' || f === 'effort' ? 'asc' : 'desc' }); return setSorts(l); }
+  if (el.closest('[data-sclr]')) return setSorts([]);
+  const p = el.closest('[data-spre]'); if (p) return setSorts(clone(SORT_PRE[+p.dataset.spre][1]));
+});
+$('#sortpop').addEventListener('change', e => {
+  const el = e.target, l = clone(sorts()), i = +el.closest('[data-i]')?.dataset.i;
+  if (el.matches('[data-sf]')) { l[i] = { f:el.value, d:el.value === 'due' || el.value === 'title' || el.value === 'effort' ? 'asc' : 'desc' }; return setSorts(l); }
+  if (el.matches('[data-sd]')) { l[i].d = el.value; return setSorts(l); }
+});
+document.addEventListener('pointerdown', e => { if (!e.target.closest('.sortw')) closePop(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sortpop').hidden) { closePop(); $('#sort').focus(); } });
 $('#tagbar').addEventListener('click', e => { if (e.target.closest('#cleartag')) { S.ui.tag = ''; render(); } });
 
 const view = $('#view');
@@ -1209,12 +1310,12 @@ $('#sheet').addEventListener('click', e => {
     }
   }
   // ajustes
-  const st = el.closest('#st-mode button,#st-dense button,#st-xp button,#st-acc button,#st-home button,#st-hmode button');
+  if (el.closest('[data-cfld]')) return toggleCardField(el.closest('[data-cfld]'));
+  const st = el.closest('#st-mode button,#st-dense button,#st-acc button,#st-home button,#st-hmode button');
   if (st) {
     const g = st.parentElement.id, v = st.dataset.v;
     if (g === 'st-mode') S.profile.mode = v;
     if (g === 'st-dense') S.profile.dense = v === 'true';
-    if (g === 'st-xp') S.profile.showXp = v === 'true';
     if (g === 'st-acc') S.profile.acc = v;
     if (g === 'st-home') S.profile.homeBg = v;
     if (g === 'st-hmode') S.profile.homeMode = v;

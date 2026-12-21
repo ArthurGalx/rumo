@@ -7,7 +7,8 @@ Funciona no navegador do notebook e vira app no celular (PWA). Não depende de n
 
 - **Quadros** no estilo Trello (Trabalho, Vida, o que você quiser), com colunas editáveis e arrastar e soltar (no celular: segure e arraste).
 - **Lista** tipo backlog do Jira, com códigos como `TRB-12`, filtro por quadro e por concluídas.
-- **Prioridade dupla**: ordenar por *maior impacto, menor esforço* (impacto ↓, depois esforço ↑), por razão impacto ÷ esforço, por prazo ou manual.
+- **Ordenação em camadas**, como no Notion: escolha campo e direção (ex.: *Impacto, maior → menor* e depois *Esforço, menor → maior*), adicione, suba ou tire regras. Atalhos para *maior impacto, menor esforço*, *impacto ÷ esforço*, *prazo* e *ordem manual* (arrastar).
+- **Cartões personalizáveis**: escolha o que aparece neles (tags, impacto, esforço, prazo, checklist, código TRB-12, XP), no botão de ordenar ou em Ajustes.
 - **Matriz impacto × esforço**: vitórias rápidas, grandes apostas, pequenas tarefas e repensar.
 - **Hábitos** diários com meta (ex.: 2000 ml de água), sequência de dias, faixa da semana e relatório semanal.
 - **Semana gamificada**: XP por tarefa e hábito, níveis, desafios semanais, conquistas, foco da semana e um **jardim em pixel que cresce** com o XP até florescer quando você bate a meta.

@@ -50,12 +50,8 @@
       </div>
       <div class="row2">
         <label class="search"><svg viewBox="0 0 24 24" class="i" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><input id="q" type="search" placeholder="Buscar tarefas, tags ou códigos" autocomplete="off"></label>
-        <select id="sort" aria-label="Ordenação">
-          <option value="valor">Maior impacto, menor esforço</option>
-          <option value="razao">Melhor impacto ÷ esforço</option>
-          <option value="prazo">Prazo mais próximo</option>
-          <option value="manual">Ordem manual</option>
-        </select>
+        <div class="sortw"><button id="sort" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="sortpop"><svg viewBox="0 0 24 24" class="i" aria-hidden="true"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></svg><span id="sortlbl">Ordenar</span></button>
+          <div id="sortpop" class="pop" role="dialog" aria-label="Ordenar e exibir" hidden></div></div>
         <button id="add" class="primary" type="button"><svg viewBox="0 0 24 24" class="i" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Tarefa</span></button>
       </div>
       <div id="tagbar"></div>
