@@ -60,8 +60,8 @@ const LVL = ['Semente','Broto','Muda','Jardineiro','Horticultor','Guardião do b
 const lvlName = lv => lv <= LVL.length ? LVL[lv - 1] : LVL[LVL.length - 1] + ' +' + (lv - LVL.length);
 const DEF = { mode:'auto', acc:'#b5533c', dense:false, goal:300 };
 // o que aparece no rodapé do cartão (personalizável)
-const CARDF = [['tags', 'Tags'], ['imp', 'Impacto'], ['eff', 'Esforço'], ['due', 'Prazo'], ['ck', 'Checklist'], ['key', 'Código (TRB-12)'], ['xp', 'XP']];
-const CARD_DEF = { tags:true, imp:true, eff:true, due:true, ck:true, key:false, xp:false };
+const CARDF = [['tags', 'Tags'], ['imp', 'Impacto'], ['eff', 'Esforço'], ['due', 'Prazo'], ['ck', 'Checklist'], ['sub', 'Barra das subtarefas'], ['subc', 'Subtarefas como cartões'], ['key', 'Código (TRB-12)'], ['xp', 'XP']];
+const CARD_DEF = { tags:true, imp:true, eff:true, due:true, ck:true, sub:true, subc:true, key:false, xp:false };
 const cardOpt = () => ({ ...CARD_DEF, ...(S.profile.card || {}) });
 const KEY = 'rumo.v1', UIKEY = 'rumo.ui';
 const HABIT_XP = 8;
@@ -266,7 +266,8 @@ const isDone = t => !!t.doneAt || isDoneCol(S.boards[t.board], t.col);
 const quick = t => t.impact >= 4 && t.effort <= 2;
 /* XP da tarefa: o impacto pesa mais, o esforço um pouco. Cartão simples vale pouco (7 a 10 XP), para criar
    cartões pequenos à vontade sem "acabar o jogo"; tarefa grande e importante vale até 4 vezes mais. */
-const calcXp = t => 2 + t.impact * 3 + t.effort * 2 + (t.focus ? 5 : 0);
+const calcXp = t => t.parent ? 2 + t.effort * 2 // subtarefa: o impacto é da principal, então vale só o esforço (4 a 12 XP)
+  : 2 + t.impact * 3 + t.effort * 2 + (t.focus ? 5 : 0);
 const XPV = 2; // versão da regra de XP: ao mudar, as tarefas já concluídas são recalculadas
 const keyOf = t => (S.boards[t.board]?.key || 'T') + '-' + (t.num || '?');
 const ratio = t => t.impact / t.effort;
@@ -407,8 +408,15 @@ function matches(t) {
   if (!q) return true;
   return (t.title + ' ' + t.notes + ' ' + t.tags.join(' ') + ' ' + keyOf(t)).toLowerCase().includes(q);
 }
+/* subtarefas (como no Jira): uma tarefa pode ter filhas, só um nível. A filha é uma tarefa normal,
+   com status, XP e cartão próprios, e guarda o id da principal em t.parent. */
+const kidsOf = t => Object.values(S.tasks).filter(x => x.parent === t.id).sort((a, b) => (a.created || 0) - (b.created || 0) || (a.num || 0) - (b.num || 0));
+const parentOf = t => (t.parent && S.tasks[t.parent]) || null;
+function kidProg(t) { const k = kidsOf(t); return { n:k.length, d:k.filter(isDone).length }; }
+const sbar = (d, n) => `<span class="sbar" title="${d} de ${n} subtarefas concluídas"><i style="width:${n ? d / n * 100 : 0}%"></i></span><b class="sbn">${d}/${n}</b>`;
 function colTasks(b, c) {
-  const l = Object.values(S.tasks).filter(t => t.board === b.id && t.col === c.id && matches(t));
+  const subc = cardOpt().subc;
+  const l = Object.values(S.tasks).filter(t => t.board === b.id && t.col === c.id && (subc || !parentOf(t)) && matches(t));
   if (c.done) return l.sort((x, y) => (y.doneAt || 0) - (x.doneAt || 0) || (y.order || 0) - (x.order || 0));
   return l.sort(cmpSorts());
 }
@@ -781,6 +789,7 @@ function cardHtml(t) {
   const chips = (t.focus ? `<span class="chip" style="background:#5a3418">${sp('flower', 1)}Foco</span>` : '') + (quick(t) ? `<span class="chip qw">${sp('sun', 1)}Vitória rápida</span>` : '')
     + (o.tags ? t.tags.map(g => `<span class="chip" style="background:${tagColor(g)}" data-tag="${esc(g)}">${esc(g)}</span>`).join('') : '');
   const xp = done ? (t.xp ? '+' + t.xp + ' XP' : '') : calcXp(t) + ' XP';
+  const par = parentOf(t), kp = o.sub ? kidProg(t) : { n:0 };
   const foot = (o.key ? `<span class="key">${esc(keyOf(t))}</span>` : '') + (o.imp ? meter(t.impact, 'mi', 'Impacto') : '') + (o.eff ? meter(t.effort, 'me', 'Esforço') : '')
     + fieldsOf(b).filter(f => f.card && t.f?.[f.id] != null && t.f[f.id] !== '').map(f => { const v = t.f[f.id];
         return f.type === 'scale' ? meter(v, 'mc', f.name) : f.type === 'check' ? `<span class="cfv">✓ ${esc(f.name)}</span>`
@@ -788,7 +797,9 @@ function cardHtml(t) {
     + (o.due && due ? `<span class="due${late ? ' late' : ''}">${fmtD(due)}</span>` : '') + (o.ck ? ck : '') + (o.xp && xp ? `<span class="xp">${xp}</span>` : '');
   return `<article class="card${done ? ' done' : ''}" data-t="${esc(t.id)}" tabindex="0" aria-label="${esc(t.title)}">
     ${chips ? `<div class="chips">${chips}</div>` : ''}
+    ${par ? `<div class="cpar">↳ ${esc(keyOf(par))} · ${esc(par.title)}</div>` : ''}
     <div class="cm"><button type="button" class="chk" data-act="chk" aria-label="${done ? 'Reabrir' : 'Concluir'}">${ic('check')}</button><p>${esc(t.title)}</p></div>
+    ${kp.n ? `<div class="csub">${sbar(kp.d, kp.n)}</div>` : ''}
     ${foot ? `<div class="cf">${foot}</div>` : ''}
   </article>`;
 }
@@ -865,7 +876,7 @@ const colNameOf = t => S.boards[t.board]?.cols.find(c => c.id === t.col)?.name |
 function listCols() {
   const fd = d => d ? fmtD(parseDk(d)) : '';
   const base = [
-    ['title', 'Tarefa', 'title', t => `<span class="lt">${t.focus ? sp('flower', 1) + ' ' : ''}${esc(t.title)}</span>`],
+    ['title', 'Tarefa', 'title', t => { const kp = kidProg(t); return `<span class="lt">${parentOf(t) ? '<span class="lsub">↳</span> ' : ''}${t.focus ? sp('flower', 1) + ' ' : ''}${esc(t.title)}</span>${kp.n ? ` <span class="lsb">${sbar(kp.d, kp.n)}</span>` : ''}`; }],
     ['key', 'Código', 'num', t => `<span class="key">${esc(keyOf(t))}</span>`],
     ['status', 'Status', 'status', t => `<span class="pill${isDone(t) ? ' ok' : ''}">${esc(S.ui.all ? S.boards[t.board]?.name + ' · ' : '')}${esc(colNameOf(t))}</span>`],
     ['impact', 'Impacto', 'impact', t => bar5(t.impact, 'mi')],
@@ -1104,13 +1115,14 @@ function openTask(id, preset) {
     <textarea id="ed-title" class="pg-title grow" rows="1" placeholder="Sem título" autofocus>${esc(t.title)}</textarea>
     <div class="props" id="ed-props"></div>
     <div class="pg-verdict" id="ed-verdict"></div>
+    <section class="pg-sec" id="ed-subs"></section>
     <section class="pg-sec"><h3>Checklist <span id="ed-ckn"></span></h3><div class="checks" id="ed-checks"></div><input id="ed-newck" class="pin" placeholder="+ Adicionar item e Enter"></section>
     <section class="pg-sec"><h3>Notas</h3>
       <div id="ed-notes-v" class="md" tabindex="0" role="button" aria-label="Editar notas"></div>
       <textarea id="ed-notes" class="pin grow" rows="4" placeholder="Escreva aqui. “- ” vira lista, **negrito**, links ficam clicáveis." hidden>${esc(t.notes)}</textarea></section>
     ${isNew ? `<div class="foot"><button type="submit" class="primary">Criar tarefa</button><span class="sp"></span><button type="button" class="btn" data-close>Cancelar</button></div>` : ''}
   </form>`, () => { flushTask(); E = null; }, 'page');
-  drawProps(); drawChecks(); drawVerdict(); drawNotes();
+  drawProps(); drawSubs(); drawChecks(); drawVerdict(); drawNotes();
   document.querySelectorAll('#ed .grow').forEach(grow);
 }
 const grow = el => { if (el.hidden) return; el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; };
@@ -1146,6 +1158,9 @@ function drawProps() {
     prow('▮', 'Esforço', scaleHtml('effort', t.effort, EFF)),
     prow('◷', 'Prazo', `<input id="ed-due" type="date" class="pin" value="${esc(t.due)}">`),
     prow('◈', 'Tags', `${t.tags.map((g, i) => `<span class="chip tchip" style="background:${tagColor(g)}">${esc(g)}<button type="button" data-tagrm="${i}" aria-label="Tirar a tag ${esc(g)}">×</button></span>`).join('')}<input id="ed-tagin" class="pin" list="dl-tags" placeholder="${t.tags.length ? '+ tag' : 'Vazio'}" style="flex:1 1 70px;min-width:70px;max-width:180px"><datalist id="dl-tags">${allTags.filter(g => !t.tags.includes(g)).map(g => `<option value="${esc(g)}">`).join('')}</datalist>`),
+    ...(kidsOf(t).length || E.isNew ? [] : [prow('↑', 'Tarefa principal', parentOf(t)
+      ? `<button type="button" class="plink" data-subopen="${esc(t.parent)}"><span class="key">${esc(keyOf(parentOf(t)))}</span> ${esc(parentOf(t).title)}</button><button type="button" class="ib sm" id="ed-unpar" aria-label="Tirar da tarefa principal" title="Tirar da tarefa principal">${ic('x')}</button>`
+      : `<select id="ed-par" class="pin"><option value="">Nenhuma (tarefa solta)</option>${Object.values(S.tasks).filter(x => x.board === t.board && x.id !== t.id && !x.parent && !isDone(x)).sort((a, c) => (a.num || 0) - (c.num || 0)).map(x => `<option value="${esc(x.id)}">${esc(keyOf(x))} · ${esc(x.title.slice(0, 60))}</option>`).join('')}</select>`)]),
     prow('✿', 'Foco da semana', `<label class="pchk"><input type="checkbox" id="ed-focus" ${t.focus ? 'checked' : ''}> +5 XP</label>`),
     ...fieldsOf(b).map(f => prow(FICON[f.type] || '#', f.name, fieldInput(t, f), f.id) + (E.fedit === f.id ? `<div class="fedit">
       <input class="pin" id="fe-name" value="${esc(f.name)}" aria-label="Nome do campo">
@@ -1194,6 +1209,25 @@ function drawNotes() {
   v.innerHTML = E.t.notes.trim() ? md(E.t.notes) : '<span class="ph">Toque para escrever notas, listas e links…</span>';
 }
 function editNotes() { const ta = $('#ed-notes'), v = $('#ed-notes-v'); v.hidden = true; ta.hidden = false; grow(ta); ta.focus(); }
+function drawSubs() {
+  const el = $('#ed-subs'); if (!el || !E) return;
+  const t = E.t;
+  if (parentOf(t)) { el.hidden = true; return; } // só um nível, como no Jira
+  el.hidden = false;
+  if (E.isNew) { el.innerHTML = `<h3>Subtarefas</h3><p class="hint">Crie a tarefa para poder dividir em subtarefas.</p>`; return; }
+  const ks = kidsOf(t), d = ks.filter(isDone).length;
+  el.innerHTML = `<h3>Subtarefas ${ks.length ? `<span class="sbw">${sbar(d, ks.length)}</span>` : ''}</h3>
+    <div class="subl">${ks.map(k => `<div class="subr${isDone(k) ? ' done' : ''}"><button type="button" class="chk" data-subchk="${esc(k.id)}" aria-label="${isDone(k) ? 'Reabrir' : 'Concluir'} ${esc(k.title)}">${ic('check')}</button>
+      <button type="button" class="subt" data-subopen="${esc(k.id)}"><span class="key">${esc(keyOf(k))}</span> ${esc(k.title)}</button><span class="pill${isDone(k) ? ' ok' : ''}">${esc(colNameOf(k))}</span></div>`).join('')}</div>
+    <input id="ed-newsub" class="pin" placeholder="+ Adicionar subtarefa e Enter">`;
+}
+function addSub(v) {
+  const p = E.t, b = S.boards[p.board];
+  // nasce na coluna da principal (se ela ainda não estiver concluída)
+  const k = newTask(b, isDone(p) ? null : p.col, v); if (!k) return;
+  k.parent = p.id; putTask(k); drawSubs(); drawProps();
+  $('#ed-newsub')?.focus();
+}
 function drawVerdict() {
   const t = E.t, el = $('#ed-verdict'); if (!el) return;
   const kind = t.impact >= 3 ? (t.effort <= 2 ? 'Vitória rápida' : 'Grande aposta') : (t.effort <= 2 ? 'Pequena tarefa' : 'Repensar');
@@ -1742,7 +1776,15 @@ $('#sheet').addEventListener('click', e => {
       E.fedit = null; save(); render(); return drawProps();
     }
     if (el.closest('#ed-done')) { const id = E.t.id; flushTask(); const r = el.getBoundingClientRect(); E = null; closeSheet(); return toggleDone(id, { x:r.left + 40, y:r.top }); }
-    if (el.closest('#ed-del')) { const before = clone(S.tasks[E.t.id]); clearTimeout(E.timer); E = null; closeSheet(); delete S.tasks[before.id]; save(); render(); return toast('Tarefa excluída', () => putTask(before)); }
+    const sc2 = el.closest('[data-subchk]'); if (sc2) { const r = sc2.getBoundingClientRect(); toggleDone(sc2.dataset.subchk, { x:r.left + r.width / 2, y:r.top }); return drawSubs(); }
+    const so = el.closest('[data-subopen]'); if (so) { flushTask(); return openTask(so.dataset.subopen); }
+    if (el.closest('#ed-unpar')) { delete E.t.parent; drawProps(); drawSubs(); return touchTask(true); }
+    if (el.closest('#ed-del')) {
+      // apagar a principal apaga as subtarefas junto; desfazer traz tudo de volta
+      const before = clone(S.tasks[E.t.id]), kids = kidsOf(before).map(clone); clearTimeout(E.timer); E = null; closeSheet();
+      delete S.tasks[before.id]; for (const k of kids) delete S.tasks[k.id]; save(); render();
+      return toast(kids.length ? `Tarefa e ${kids.length} subtarefa${kids.length > 1 ? 's' : ''} excluídas` : 'Tarefa excluída', () => { S.tasks[before.id] = before; for (const k of kids) S.tasks[k.id] = k; save(); render(); });
+    }
   }
   // quadro
   if (BE) {
@@ -1850,10 +1892,17 @@ dlg.addEventListener('change', e => {
     if (el.id === 'ed-board') {
       const b = S.boards[el.value]; E.t.board = b.id; E.t.col = b.cols.find(c => !c.done)?.id || b.cols[0].id; E.fedit = null; drawProps();
       if (!E.isNew) { b.seq = (b.seq || 0) + 1; E.t.num = b.seq; S.boards[b.id] = b; }
+      if (parentOf(E.t) && parentOf(E.t).board !== b.id) delete E.t.parent; // subtarefa em outro quadro vira tarefa solta
+      if (!E.isNew) for (const k of kidsOf(E.t)) { // as subtarefas vão junto com a principal
+        const c = clone(k); c.board = b.id; c.col = (isDone(k) ? b.cols.find(x => x.done) : null)?.id || b.cols.find(x => !x.done)?.id || b.cols[0].id;
+        b.seq++; c.num = b.seq; S.tasks[c.id] = c;
+      }
+      drawProps(); drawSubs();
       return touchTask(true);
     }
     if (el.id === 'ed-col') { if (E.isNew) E.t.col = el.value; else { const lv = stats().level; const g = moveTask(E.t, el.value); touchTask(true); if (g) reward(g, lv); } return; }
     if (el.id === 'ed-due') { E.t.due = el.value; return touchTask(true); }
+    if (el.id === 'ed-par') { if (el.value) E.t.parent = el.value; else delete E.t.parent; drawProps(); drawSubs(); return touchTask(true); }
     if (el.id === 'ed-focus') { E.t.focus = el.checked; return touchTask(true); }
     if (el.dataset.ck != null) { E.t.checks[+el.dataset.ck].d = el.checked; return touchTask(true); }
   }
@@ -1872,6 +1921,7 @@ dlg.addEventListener('keydown', e => {
     e.preventDefault(); const v = e.target.value.trim(); if (!v) return;
     E.t.checks.push({ t:v, d:false }); e.target.value = ''; drawChecks(); touchTask(true);
   }
+  if (E && e.target.id === 'ed-newsub' && e.key === 'Enter') { e.preventDefault(); const v = e.target.value.trim(); if (v) addSub(v); return; }
   if (E && e.target.id === 'ed-tagin' && e.key === 'Enter') { e.preventDefault(); return addTag(e.target.value); }
   if (E && e.target.id === 'fn-name' && e.key === 'Enter') { e.preventDefault(); return addField(); }
   if (E && (e.target.id === 'fe-name' || e.target.dataset.fv != null) && e.key === 'Enter') { e.preventDefault(); e.target.blur(); return; }

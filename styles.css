@@ -753,7 +753,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
 button,a,input,select,textarea,label,.card,tr{touch-action:manipulation}
 @media (max-width:900px){input,select,textarea{font-size:max(16px,1em)}}
-.inst{position:fixed;left:10px;right:10px;bottom:calc(86px + env(safe-area-inset-bottom));z-index:65;display:flex;gap:12px;align-items:flex-start;background:var(--panel);color:var(--ink);padding:12px;box-shadow:var(--px),0 8px 0 0 rgb(40 20 0/.25),var(--bevel)}
+.inst{position:fixed;left:10px;right:10px;bottom:calc(86px + env(safe-area-inset-bottom));z-index:25;display:flex;gap:12px;align-items:flex-start;background:var(--panel);color:var(--ink);padding:12px;box-shadow:var(--px),0 8px 0 0 rgb(40 20 0/.25),var(--bevel)}
 .inst img{width:44px;height:44px;image-rendering:pixelated;flex:none}
 .inst div{display:flex;flex-direction:column;gap:2px;font-size:14px;line-height:1.4}
 .inst div > b{font:600 16px var(--hf)}
@@ -773,3 +773,22 @@ html.standalone #sheet,html.standalone #fx{bottom:calc(-1 * var(--gap,0px))}
 /* hábitos de semana e mês */
 .hh2{font-size:17px;margin-top:22px}
 .hfq{font:600 11.5px "Nunito",sans-serif;color:var(--mute);white-space:nowrap}
+/* subtarefas */
+.cpar{font-size:12px;font-weight:700;color:var(--mute);margin:0 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.csub{display:flex;align-items:center;gap:8px;margin:8px 0 2px}
+.sbar{flex:1;min-width:40px;height:8px;background:var(--card2);box-shadow:var(--px2);margin:2px;display:block;position:relative}
+.sbar i{position:absolute;inset:0 auto 0 0;background:var(--ok);-webkit-mask:repeating-linear-gradient(90deg,#000 0 6px,transparent 6px 8px);mask:repeating-linear-gradient(90deg,#000 0 6px,transparent 6px 8px)}
+.sbn{font:700 12px var(--hf);color:var(--mute);flex:none}
+.lsb{display:inline-flex;align-items:center;gap:6px;width:110px;vertical-align:middle;margin-left:6px}
+.lsub{color:var(--mute);font-weight:800}
+.pg-sec h3 .sbw{display:inline-flex;align-items:center;gap:8px;width:160px;margin-left:10px;vertical-align:middle;font-weight:400}
+.subl{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
+.subr{display:flex;align-items:center;gap:10px;padding:6px 8px;background:var(--card2);box-shadow:var(--px2);margin:2px}
+.subr .chk{color:transparent}
+.subr.done .chk{background:var(--ok);border-color:var(--edge);color:#fff}
+.subr.done .subt{text-decoration:line-through;color:var(--mute)}
+.subt{flex:1;min-width:0;border:0;background:none;color:var(--ink);font:inherit;font-weight:600;text-align:left;padding:4px 0;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.subt .key,.plink .key{font-size:11.5px;color:var(--mute);margin-right:4px}
+.subr .pill{flex:none;max-width:34%}
+.plink{border:0;background:none;color:var(--ink);font:inherit;font-weight:600;text-align:left;padding:7px 8px;cursor:pointer;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib.sm{width:32px;height:32px;min-height:32px}
