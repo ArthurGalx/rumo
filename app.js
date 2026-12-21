@@ -1825,6 +1825,16 @@ syncNow();
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
   document.documentElement.classList.toggle('standalone', !!standalone);
+  /* App da Tela de Início no iPhone: o iOS às vezes deixa a área útil mais baixa que a tela, sobrando uma faixa vazia embaixo. Mede a sobra e estica a página até o fim. */
+  if (ios && standalone) {
+    const fit = () => {
+      const portrait = matchMedia('(orientation: portrait)').matches;
+      const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+      const gap = Math.round(full - innerHeight);
+      document.documentElement.style.setProperty('--gap', (gap > 0 && gap < 90 ? gap : 0) + 'px');
+    };
+    fit(); addEventListener('orientationchange', () => setTimeout(fit, 300)); addEventListener('pageshow', fit);
+  }
   let seen = 0; try { seen = +localStorage.getItem('rumo.inst') || 0; } catch {}
   if (ios && !standalone && Date.now() - seen > 3 * 864e5) {
     const el = document.createElement('div'); el.className = 'inst'; el.setAttribute('role', 'note');

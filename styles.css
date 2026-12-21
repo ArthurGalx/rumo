@@ -760,3 +760,13 @@ button,a,input,select,textarea,label,.card,tr{touch-action:manipulation}
 .inst .i{width:17px;height:17px;vertical-align:-3px;stroke:currentColor;fill:none;stroke-width:2}
 .inst button{flex:none;border:0;background:var(--card2);color:var(--ink);width:36px;height:36px;display:grid;place-items:center}
 @media (min-width:901px){.inst{display:none}}
+
+/* App instalado no iPhone: cobre a faixa que o iOS deixa sobrando embaixo */
+html.standalone,html.standalone body{height:calc(100% + var(--gap,0px))}
+html.standalone #sheet,html.standalone #fx{bottom:calc(-1 * var(--gap,0px))}
+@media (max-width:900px){
+  html.standalone #bnav{bottom:calc(-1 * var(--gap,0px))}
+  html.standalone .pop{bottom:calc(84px + env(safe-area-inset-bottom) - var(--gap,0px))}
+  html.standalone .inst{bottom:calc(86px + env(safe-area-inset-bottom) - var(--gap,0px))}
+}
+@media (max-width:900px){html.standalone #toast{bottom:calc(82px + env(safe-area-inset-bottom) - var(--gap,0px))}}
