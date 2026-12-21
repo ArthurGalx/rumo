@@ -810,7 +810,14 @@ html.standalone #sheet,html.standalone #fx{bottom:calc(-1 * var(--gap,0px))}
 .ggrp{margin:14px 0 4px}
 .ggrp h3{display:flex;align-items:center;gap:8px;margin:0 0 6px;font:700 15px var(--hf)}
 .ggrp h3 small{color:var(--mute);font:600 13px "Nunito",sans-serif;margin-left:auto}
-.gth{display:inline-block;padding:1px 8px;background:color-mix(in srgb,var(--c) 22%,var(--card));color:color-mix(in srgb,var(--c) 75%,var(--ink));box-shadow:0 -1px 0 0 var(--c),0 1px 0 0 var(--c),-1px 0 0 0 var(--c),1px 0 0 0 var(--c);font-weight:700;font-size:12px;margin:1px}
+.gth{display:inline-block;padding:1px 8px;background:var(--c);color:#fff;box-shadow:0 -2px 0 0 color-mix(in srgb,var(--c) 60%,#000),0 2px 0 0 color-mix(in srgb,var(--c) 60%,#000),-2px 0 0 0 color-mix(in srgb,var(--c) 60%,#000),2px 0 0 0 color-mix(in srgb,var(--c) 60%,#000);font-weight:800;font-size:12px;margin:2px;text-shadow:1px 1px 0 rgb(0 0 0/.25)}
+.gfil{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 6px}
+.gfb{display:inline-flex;align-items:center;gap:6px;border:0;background:var(--card);color:inherit;font:inherit;font-weight:700;font-size:13.5px;padding:6px 10px;min-height:36px;box-shadow:var(--px2);margin:2px;cursor:pointer}
+.gfb i{width:10px;height:10px;background:var(--c);box-shadow:0 0 0 1px color-mix(in srgb,var(--c) 60%,#000)}
+.gfb[aria-pressed=true]{background:var(--c,var(--acc));color:#fff;box-shadow:var(--px2),var(--bevel)}
+.gfb[aria-pressed=true] i{background:#fff}
+.gfb.gfh[aria-pressed=true]{background:var(--ok)}
+.gfb .i{width:16px;height:16px;stroke-width:3}
 .gitem{display:flex;align-items:center;gap:6px;background:var(--card);box-shadow:var(--px2),0 3px 0 0 rgb(40 20 0/.14);margin:2px 2px 8px;min-height:52px;padding:4px 8px 4px 6px}
 .gst{flex:0 0 auto;width:34px;height:34px;margin:5px;border:0;background:var(--card2);box-shadow:var(--px2);display:grid;place-items:center;color:#fff;cursor:pointer}
 .gst .i{width:20px;height:20px;stroke-width:3}
@@ -845,4 +852,9 @@ button.glk{cursor:pointer}
   .gcard{padding:14px}
   .gyh h2{font-size:26px}
   .gyh .seg{flex:1 1 100%}
+  .gfil{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -14px 6px;padding:0 12px}
+  .gfil::-webkit-scrollbar{display:none}
+  .gfil .sp{display:none}
+  .gfil .gfb{flex:none}
+  .gfil .gfh{order:-1}
 }

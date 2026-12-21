@@ -1449,6 +1449,17 @@ const thisYear = () => new Date().getFullYear();
 const GHN = { ano:'Este ano', 5:'Em 5 anos', 10:'Em 10 anos' };
 const GST = { nao:'Ainda não', tentando:'Tentando', feita:'Feita' };
 const GPRIO = ['', 'Máxima', 'Alta', 'Média', 'Baixa'];
+// cores dos temas: bem diferentes entre si; temas comuns têm cor fixa, os outros pegam a próxima livre
+const GTC = ['#3f8f45', '#3d74c2', '#cf4a5a', '#8a55c0', '#d97a1f', '#23928a', '#b8901a', '#c2508f', '#6b7c2e', '#5a5fd0'];
+const GTFIX = { financeiro:0, dinheiro:0, carreira:1, 'carreira formal':1, trabalho:1, 'bem-estar':2, saude:2, proposito:3, familia:4, estudos:5, estudo:5, lazer:6, relacionamentos:7, amor:7 };
+function gthColor(t) {
+  const k = fold(t); if (k in GTFIX) return GTC[GTFIX[k]];
+  const used = new Set(), names = [...new Set(goalsAll().map(g => fold(g.theme)).filter(Boolean))].sort();
+  for (const n of names) if (n in GTFIX) used.add(GTFIX[n]);
+  let i = 0; for (const n of names.filter(n => !(n in GTFIX))) { while (used.has(i % GTC.length) && used.size < GTC.length) i++; if (n === k) return GTC[i % GTC.length]; used.add(i % GTC.length); }
+  return tagColor(k);
+}
+const gthChip = t => `<span class="gth" style="--c:${gthColor(t)}">${esc(t)}</span>`;
 const GOAL_XP = { ano:60, 5:150, 10:300 };
 const goalsAll = () => Object.values(S.goals).sort((a, b) => (a.prio || 4) - (b.prio || 4) || (a.order || 0) - (b.order || 0) || (a.created || 0) - (b.created || 0));
 const goalsOf = (h, y) => goalsAll().filter(g => g.h === h && (h !== 'ano' || g.y === y));
@@ -1471,7 +1482,7 @@ function setGoalSt(id, st) {
 function goalRow(g) {
   const L = gLinks(g), par = g.parent && S.goals[g.parent];
   const open = L.tasks.filter(t => !isDone(t)).length;
-  const meta = [g.prio ? 'P' + g.prio : '', g.theme ? `<span class="gth" style="--c:${tagColor(g.theme.toLowerCase())}">${esc(g.theme)}</span>` : '',
+  const meta = [g.prio ? 'P' + g.prio : '', g.theme ? gthChip(g.theme) : '',
     par ? `↑ ${esc(par.title.slice(0, 40))}` : '',
     L.tasks.length ? `${L.tasks.length} tarefa${L.tasks.length > 1 ? 's' : ''}${open ? ` (${open} aberta${open > 1 ? 's' : ''})` : ''}` : '',
     L.habits.length ? `${L.habits.length} hábito${L.habits.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
@@ -1484,14 +1495,20 @@ function vGoals() {
   const ty = thisYear(), y = S.ui.gy && S.ui.gy <= ty + 1 && S.ui.gy > 1990 ? S.ui.gy : ty;
   const ys = goalsOf('ano', y), done = ys.filter(g => g.st === 'feita').length, pct = ys.length ? done / ys.length : 0;
   const by = S.ui.gby === 'prio' ? 'prio' : 'tema';
+  // filtros: tema e esconder as feitas
+  const themes = [...new Set(goalsAll().filter(g => g.h !== 'ano' || g.y === y).map(g => g.theme).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const fth = themes.includes(S.ui.gth) ? S.ui.gth : '', hide = !!S.ui.ghide;
+  const okTh = g => !fth || g.theme === fth, show = g => okTh(g) && !(hide && g.st === 'feita');
   const groups = {};
-  for (const g of ys) { const k = by === 'prio' ? (g.prio ? 'Prioridade ' + g.prio + ' · ' + GPRIO[g.prio] : 'Sem prioridade') : (g.theme || 'Sem tema'); (groups[k] = groups[k] || []).push(g); }
+  for (const g of ys.filter(okTh)) { const k = by === 'prio' ? (g.prio ? 'Prioridade ' + g.prio + ' · ' + GPRIO[g.prio] : 'Sem prioridade') : (g.theme || 'Sem tema'); (groups[k] = groups[k] || []).push(g); }
   const gk = Object.keys(groups).sort((a, b) => by === 'prio' ? a.localeCompare(b) : groups[b].length - groups[a].length || a.localeCompare(b));
-  const yearList = ys.length ? gk.map(k => { const l = groups[k], d = l.filter(g => g.st === 'feita').length;
-      return `<div class="ggrp"><h3>${by === 'tema' ? `<span class="gth" style="--c:${tagColor(k.toLowerCase())}">${esc(k)}</span>` : esc(k)}<small>${d}/${l.length}</small></h3>${l.map(goalRow).join('')}</div>`; }).join('')
+  const nVis = ys.filter(show).length;
+  const yearList = ys.length ? (nVis ? gk.map(k => { const l = groups[k], d = l.filter(g => g.st === 'feita').length, v = l.filter(show);
+      return v.length ? `<div class="ggrp"><h3>${by === 'tema' && k !== 'Sem tema' ? gthChip(k) : esc(k)}<small>${d}/${l.length}</small></h3>${v.map(goalRow).join('')}</div>` : ''; }).join('')
+      : `<p class="hnone">${hide ? 'Tudo feito por aqui! 🌱' : 'Nenhuma meta com esse tema.'}</p>`)
     : `<p class="hnone">Nenhuma meta para ${y} ainda.${y > ty ? '' : ' Crie uma ou importe a sua planilha.'}</p>`;
   const prevOpen = goalsOf('ano', y - 1).filter(g => g.st !== 'feita');
-  const long = h => { const l = goalsOf(h, null); return `<section class="gcard glong">
+  const long = h => { const l = goalsOf(h, null).filter(show); return `<section class="gcard glong">
       <h2 class="hh">${GHN[h]}<small>até ${ty + +h}</small></h2>
       ${l.length ? l.map(goalRow).join('') : `<p class="hnone">${h === '10' ? 'Quem você quer ser e onde quer estar daqui a 10 anos? Três a cinco frases bastam.' : 'Que marcos concretos levam às metas de 10 anos?'}</p>`}
       <button type="button" class="ghostbtn" data-gnew="${h}">+ Meta de ${h} anos</button></section>`; };
@@ -1503,6 +1520,10 @@ function vGoals() {
         <span class="sp"></span>${segT('g-by', ['tema', 'prio'], by, ['Por tema', 'Por prioridade'])}</div>
       <div class="gprog"><b>${done}<span> de ${ys.length} feitas</span></b><span class="sbar"><i style="width:${pct * 100}%"></i></span><b>${Math.round(pct * 100)}%</b></div>
       ${y > ty && prevOpen.length && !ys.length ? `<div class="gtip">${sp('sprout', 1)}<span>${prevOpen.length} metas de ${y - 1} não foram concluídas.</span><button type="button" class="btn" data-gcarry="${y}">Trazer para ${y}</button></div>` : ''}
+      ${themes.length || done ? `<div class="gfil" role="group" aria-label="Filtrar metas">
+        <button type="button" class="gfb" data-gfth="" aria-pressed="${!fth}">Todos</button>
+        ${themes.map(t => `<button type="button" class="gfb" data-gfth="${esc(t)}" aria-pressed="${t === fth}" style="--c:${gthColor(t)}"><i></i>${esc(t)}</button>`).join('')}
+        <span class="sp"></span><button type="button" class="gfb gfh" data-ghide aria-pressed="${hide}">${hide ? ic('check') : ''}Esconder feitas</button></div>` : ''}
       ${yearList}
       <div class="gacts"><button type="button" class="ghostbtn" data-gnew="ano">+ Meta de ${y}</button><button type="button" class="btn" data-act="gimp">${ic('plus')} Importar planilha (.csv)</button><input type="file" id="g-file" accept=".csv,text/csv" hidden></div>
     </section>
@@ -1852,6 +1873,8 @@ view.addEventListener('click', e => {
   const grv = el.closest('[data-grev]'); if (grv) { const g = clone(S.goals[grv.dataset.grev]); const before = clone(g); g.rev = thisYear(); putGoal(g); return toast('Meta revista: continua valendo', () => putGoal(before)); }
   const gyb = el.closest('[data-gy]'); if (gyb && !gyb.disabled) { S.ui.gy = +gyb.dataset.gy; return render(); }
   const gn = el.closest('[data-gnew]'); if (gn) return openGoal(null, gn.dataset.gnew === 'ano' ? { h:'ano', y:S.ui.gy || thisYear() } : { h:gn.dataset.gnew, prio:1 });
+  const gf = el.closest('[data-gfth]'); if (gf) { S.ui.gth = gf.dataset.gfth && S.ui.gth !== gf.dataset.gfth ? gf.dataset.gfth : ''; saveUi(); return render(); }
+  if (el.closest('[data-ghide]')) { S.ui.ghide = !S.ui.ghide; saveUi(); return render(); }
   const gby = el.closest('#g-by button'); if (gby) { S.ui.gby = gby.dataset.v; return render(); }
   const gc = el.closest('[data-gcarry]'); if (gc) {
     const y = +gc.dataset.gcarry, before = clone(S.goals); let k = goalsAll().length;
