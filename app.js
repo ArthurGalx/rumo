@@ -55,7 +55,9 @@ const HC = ['#9cc5b0','#e8a898','#b9b0d6','#e6c77a','#a9c27a','#f0b98a','#9fc3d9
 const EARTH = ['#6e7b3a','#b5533c','#5d6f94','#7b6d9c','#b07d24','#3f7f78','#9c5a7a','#7a5a3a'];
 const IMP = ['', 'Mínimo', 'Pequeno', 'Médio', 'Grande', 'Enorme'];
 const EFF = ['', 'Minutos', '1 hora', 'Meio dia', 'Dias', 'Semanas'];
-const LVL = ['Semente','Broto','Muda','Jardineiro','Horticultor','Guardião do bosque','Druida solar','Arquiteto verde','Lenda da floresta','Espírito da terra'];
+const LVL = ['Semente','Broto','Muda','Jardineiro','Horticultor','Guardião do bosque','Druida solar','Arquiteto verde','Lenda da floresta','Espírito da terra','Guardião das estações','Sábio das raízes','Coração do vale','Alma do bosque','Mestre do Rumo'];
+// depois do último título o jogo continua: Mestre do Rumo +1, +2…
+const lvlName = lv => lv <= LVL.length ? LVL[lv - 1] : LVL[LVL.length - 1] + ' +' + (lv - LVL.length);
 const DEF = { mode:'auto', acc:'#b5533c', dense:false, goal:300 };
 // o que aparece no rodapé do cartão (personalizável)
 const CARDF = [['tags', 'Tags'], ['imp', 'Impacto'], ['eff', 'Esforço'], ['due', 'Prazo'], ['ck', 'Checklist'], ['key', 'Código (TRB-12)'], ['xp', 'XP']];
@@ -262,7 +264,10 @@ const curBoard = () => S.boards[S.ui.board] || boardsSorted()[0] || null;
 const isDoneCol = (b, cid) => !!b?.cols.find(c => c.id === cid)?.done;
 const isDone = t => !!t.doneAt || isDoneCol(S.boards[t.board], t.col);
 const quick = t => t.impact >= 4 && t.effort <= 2;
-const calcXp = t => 10 + t.impact * 6 + t.effort * 4 + (quick(t) ? 10 : 0) + (t.focus ? 15 : 0);
+/* XP da tarefa: o impacto pesa mais, o esforço um pouco. Cartão simples vale pouco (7 a 10 XP), para criar
+   cartões pequenos à vontade sem "acabar o jogo"; tarefa grande e importante vale até 4 vezes mais. */
+const calcXp = t => 2 + t.impact * 3 + t.effort * 2 + (t.focus ? 5 : 0);
+const XPV = 2; // versão da regra de XP: ao mudar, as tarefas já concluídas são recalculadas
 const keyOf = t => (S.boards[t.board]?.key || 'T') + '-' + (t.num || '?');
 const ratio = t => t.impact / t.effort;
 
@@ -455,7 +460,7 @@ function reward(gained, lvBefore, at, undo) {
   if (!gained) return;
   burst(at, '+' + gained + ' XP');
   const lv = stats().level;
-  if (lv > lvBefore) toast(`Nível ${lv}! Agora você é ${LVL[Math.min(lv - 1, LVL.length - 1)]}`, undo);
+  if (lv > lvBefore) toast(`Nível ${lv}! Agora você é ${lvlName(lv)}`, undo);
   else toast(`Concluída · +${gained} XP`, undo);
 }
 
@@ -555,8 +560,9 @@ function bumpHabit(id, key, delta) {
 }
 
 /* ================= estatísticas e gamificação ================= */
-const levelOf = xp => Math.floor((1 + Math.sqrt(1 + xp / 15)) / 2);
-const lvlXp = n => 60 * n * (n - 1);
+// nível n começa em 150·n·(n−1) XP: nível 2 com 300, nível 5 com 3.000, nível 10 com 13.500
+const levelOf = xp => Math.floor((1 + Math.sqrt(1 + xp / 37.5)) / 2);
+const lvlXp = n => 150 * n * (n - 1);
 function quests(done, habitDays, perfectDays) {
   const days = new Set([...done.map(t => dk(t.doneAt)), ...habitDays]).size;
   return [
@@ -736,7 +742,7 @@ function draw() {
 function drawSide() {
   const st = stats(), cur = S.ui.board;
   $('#player').innerHTML = `${ring((st.total - st.from) / (st.to - st.from), st.level)}
-    <b>${LVL[Math.min(st.level - 1, LVL.length - 1)]}</b>
+    <b>${lvlName(st.level)}</b>
     <small>${st.total} XP · faltam ${st.to - st.total} para o nível ${st.level + 1}</small>
     <small>Semana: ${st.week.xp}/${S.profile.goal} XP${st.streak ? ` · ${st.streak} dia${st.streak > 1 ? 's' : ''} seguidos` : ''}</small>`;
   $('#boards').innerHTML = boardsSorted().map(b => {
@@ -969,7 +975,7 @@ function vWeek() {
       <div class="goal"><div class="big">${w.xp}<span> / ${goal} XP nesta semana</span></div>
         <div class="bar"><i style="width:${Math.min(100, w.xp / goal * 100)}%"></i></div>
         <small style="color:var(--mute)">${fmtD(wsD)} a ${fmtD(weD)}${w.bonus ? ` · ${w.bonus} XP de desafios` : ''}${hxpWeek ? ` · ${hxpWeek} XP de hábitos` : ''}. Seu jardim cresce com o XP da semana e floresce quando você bate a meta.</small></div>
-      <div class="side3"><div class="streak">${ring((st.total - st.from) / (st.to - st.from), st.level, 52)}<div><b style="font-size:19px">${LVL[Math.min(st.level - 1, LVL.length - 1)]}</b><small>${st.total} XP · faltam ${st.to - st.total}</small></div></div>
+      <div class="side3"><div class="streak">${ring((st.total - st.from) / (st.to - st.from), st.level, 52)}<div><b style="font-size:19px">${lvlName(st.level)}</b><small>${st.total} XP · faltam ${st.to - st.total}</small></div></div>
         <div class="streak">${sp('sun', 3)}<div><b>${st.streak}</b><small>dia${st.streak === 1 ? '' : 's'} seguido${st.streak === 1 ? '' : 's'} · recorde ${st.best}</small></div></div></div>
     </section>
     <section class="days"><h2>XP por dia<small>meta diária ≈ ${Math.round(goal / 5)} XP</small></h2>
@@ -980,7 +986,7 @@ function vWeek() {
     </section>
     <section class="quests"><h2>Desafios da semana<small>${w.qs.filter(q => q.ok).length}/${w.qs.length} completos</small></h2>
       ${w.qs.map(q => `<div class="qst${q.ok ? ' ok' : ''}"><div><b>${q.name}</b><br><small>${q.desc} · ${Math.min(q.cur, q.goal)}/${q.goal}</small></div><span class="rw">${q.ok ? '✓ ' : ''}+${q.xp} XP</span><div class="bar"><i style="width:${Math.min(100, q.cur / q.goal * 100)}%"></i></div></div>`).join('')}</section>
-    <section class="focus"><h2>${sp('flower', 2)}Foco da semana<small>+15 XP cada</small></h2>
+    <section class="focus"><h2>${sp('flower', 2)}Foco da semana<small>+5 XP cada</small></h2>
       ${focus.map(t => `<div class="fitem${isDone(t) ? ' isdone' : ''}"><button type="button" class="chk" data-fdone="${esc(t.id)}" aria-label="Concluir" style="${isDone(t) ? 'background:#18b26b;border-color:#18b26b;color:#fff' : ''}">${ic('check')}</button><button type="button" class="t" data-t="${esc(t.id)}">${esc(t.title)}<br><span class="b">${esc(S.boards[t.board]?.name || '')}</span></button></div>`).join('') || '<p style="color:var(--mute);margin:0">Escolha até 5 tarefas para focar. Elas valem mais XP.</p>'}
       ${sugg.length ? `<div class="sub">Sugestões por impacto e esforço</div>${sugg.map(t => `<div class="fitem"><button type="button" class="t" data-t="${esc(t.id)}">${esc(t.title)}<br><span class="b">${esc(S.boards[t.board]?.name || '')} · I${t.impact} E${t.effort}</span></button><button type="button" class="sb" data-focus="${esc(t.id)}">+ Foco</button></div>`).join('')}` : ''}
     </section>
@@ -1140,7 +1146,7 @@ function drawProps() {
     prow('▮', 'Esforço', scaleHtml('effort', t.effort, EFF)),
     prow('◷', 'Prazo', `<input id="ed-due" type="date" class="pin" value="${esc(t.due)}">`),
     prow('◈', 'Tags', `${t.tags.map((g, i) => `<span class="chip tchip" style="background:${tagColor(g)}">${esc(g)}<button type="button" data-tagrm="${i}" aria-label="Tirar a tag ${esc(g)}">×</button></span>`).join('')}<input id="ed-tagin" class="pin" list="dl-tags" placeholder="${t.tags.length ? '+ tag' : 'Vazio'}" style="flex:1 1 70px;min-width:70px;max-width:180px"><datalist id="dl-tags">${allTags.filter(g => !t.tags.includes(g)).map(g => `<option value="${esc(g)}">`).join('')}</datalist>`),
-    prow('✿', 'Foco da semana', `<label class="pchk"><input type="checkbox" id="ed-focus" ${t.focus ? 'checked' : ''}> +15 XP</label>`),
+    prow('✿', 'Foco da semana', `<label class="pchk"><input type="checkbox" id="ed-focus" ${t.focus ? 'checked' : ''}> +5 XP</label>`),
     ...fieldsOf(b).map(f => prow(FICON[f.type] || '#', f.name, fieldInput(t, f), f.id) + (E.fedit === f.id ? `<div class="fedit">
       <input class="pin" id="fe-name" value="${esc(f.name)}" aria-label="Nome do campo">
       <select class="pin" id="fe-type" aria-label="Tipo">${Object.entries(FTYPES).map(([k, n]) => `<option value="${k}" ${k === f.type ? 'selected' : ''}>${n}</option>`).join('')}</select>
@@ -1890,6 +1896,11 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { re
 load();
 { const h = location.hash.slice(1); if (['quadro','lista','matriz','habitos','semana'].includes(h)) S.ui.view = h; }
 $('#q').value = S.ui.q || '';
+/* regra de XP nova: recalcula uma vez o XP das tarefas já concluídas */
+if ((S.profile.xpv || 1) < XPV) {
+  for (const t of Object.values(S.tasks)) if (t.doneAt && t.xp) t.xp = calcXp(t);
+  S.profile.xpv = XPV; STC = null; save();
+}
 draw();
 setSync(SY.cfg.token ? (SY.cfg.last ? 'Sincronizado às ' + hhmm(SY.cfg.last) : 'Sincronização ligada') : S.started ? 'Salvo neste aparelho' : '');
 syncNow();
