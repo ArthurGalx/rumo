@@ -317,10 +317,88 @@ function cmpSorts(list = sorts()) {
     return (a.order || 0) - (b.order || 0);
   };
 }
+/* ---- filtros, como no Notion: regras "campo + condição + valor", todas valem juntas. Guardados por quadro. ---- */
+const FOPS = {
+  text:[['has', 'contém'], ['not', 'não contém'], ['empty', 'está vazio'], ['full', 'não está vazio']],
+  num:[['ge', 'é maior ou igual a'], ['le', 'é menor ou igual a'], ['eq', 'é igual a'], ['ne', 'é diferente de'], ['empty', 'está vazio'], ['full', 'não está vazio']],
+  select:[['is', 'é'], ['isnt', 'não é'], ['empty', 'está vazio'], ['full', 'não está vazio']],
+  multi:[['has', 'contém'], ['not', 'não contém'], ['empty', 'está vazio'], ['full', 'não está vazio']],
+  date:[['late', 'já passou'], ['week', 'nos próximos 7 dias'], ['before', 'é antes de'], ['after', 'é depois de'], ['on', 'é no dia'], ['empty', 'está vazio'], ['full', 'não está vazio']],
+  check:[['yes', 'marcado'], ['no', 'desmarcado']]
+};
+const NOVAL = ['empty', 'full', 'late', 'week', 'yes', 'no'];
+function filtFields() {
+  const b = curBoard(), tags = [...new Set(Object.values(S.tasks).flatMap(t => t.tags))].sort();
+  const base = [
+    ['title', 'Título', 'text', t => t.title],
+    ['status', 'Status', 'select', t => t.col, () => (b?.cols || []).map(c => [c.id, c.name])],
+    ['tags', 'Tags', 'multi', t => t.tags, () => tags.map(g => [g, g])],
+    ['impact', 'Impacto', 'num', t => t.impact],
+    ['effort', 'Esforço', 'num', t => t.effort],
+    ['ratio', 'Valor (impacto ÷ esforço)', 'num', ratio],
+    ['due', 'Prazo', 'date', t => t.due || null],
+    ['created', 'Criada em', 'date', t => t.created ? dk(t.created) : null],
+    ['focus', 'Foco da semana', 'check', t => !!t.focus],
+    ['done', 'Concluída', 'check', t => isDone(t)],
+    ['quick', 'Vitória rápida', 'check', t => quick(t)],
+    ['notes', 'Notas', 'text', t => t.notes],
+    ['xp', 'XP', 'num', calcXp]
+  ];
+  const kind = { scale:'num', num:'num', text:'text', url:'text', select:'select', date:'date', check:'check' };
+  return [...base, ...fieldsOf(b).map(f => ['cf:' + f.id, f.name, kind[f.type] || 'text', t => { const v = t.f?.[f.id]; return f.type === 'check' ? !!v : v == null || v === '' ? null : v; },
+    f.type === 'select' ? () => (f.opts || []).map(o => [o, o]) : null])];
+}
+const fKey = () => curBoard()?.id || '_';
+const filters = () => { const all = filtFields(); return ((S.ui.filt || {})[fKey()] || []).filter(r => all.some(f => f[0] === r.f)); };
+function setFilters(l) { S.ui.filt = { ...(S.ui.filt || {}), [fKey()]:l }; saveUi(); render(); }
+function passF(t, r) {
+  const fd = filtFields().find(f => f[0] === r.f); if (!fd) return true;
+  const [, , type, get] = fd, v = get(t), w = r.v;
+  if (!NOVAL.includes(r.op) && (w == null || w === '')) return true;          // regra ainda sem valor: não filtra
+  const empty = v == null || v === '' || (Array.isArray(v) && !v.length);
+  switch (r.op) {
+    case 'empty': return empty; case 'full': return !empty;
+    case 'yes': return !!v; case 'no': return !v;
+    case 'has': return type === 'multi' ? (v || []).includes(w) : String(v || '').toLowerCase().includes(String(w).toLowerCase());
+    case 'not': return type === 'multi' ? !(v || []).includes(w) : !String(v || '').toLowerCase().includes(String(w).toLowerCase());
+    case 'is': return v === w; case 'isnt': return v !== w;
+    case 'ge': return !empty && +v >= +w; case 'le': return !empty && +v <= +w;
+    case 'eq': return !empty && +v === +w; case 'ne': return empty || +v !== +w;
+    case 'late': return !empty && v < dk(Date.now()) && !isDone(t);
+    case 'week': return !empty && v >= dk(Date.now()) && v <= dk(addDays(Date.now(), 7));
+    case 'before': return !empty && v < w; case 'after': return !empty && v > w; case 'on': return v === w;
+  }
+  return true;
+}
+const fDesc = r => {
+  const fd = filtFields().find(f => f[0] === r.f); if (!fd) return '';
+  const op = (FOPS[fd[2]].find(o => o[0] === r.op) || [, ''])[1];
+  let w = r.v; if (fd[4] && w) w = (fd[4]().find(o => o[0] === w) || [, w])[1]; if (fd[2] === 'date' && w) w = fmtD(parseDk(w));
+  return `${fd[1]} ${op}${NOVAL.includes(r.op) ? '' : ' ' + (w ?? '…')}`;
+};
+function drawFilt() {
+  const all = filtFields(), l = filters();
+  const valIn = (r, i, fd) => {
+    if (NOVAL.includes(r.op)) return '<span></span>';
+    const at = `data-fvv="${i}" aria-label="Valor do filtro ${i + 1}"`;
+    if (fd[4]) return `<select class="in" ${at}><option value="">Escolha…</option>${opts(fd[4](), r.v)}</select>`;
+    if (fd[2] === 'date') return `<input type="date" class="in" ${at} value="${esc(r.v || '')}">`;
+    if (fd[2] === 'num') return `<input type="number" class="in" ${at} value="${esc(r.v ?? '')}" inputmode="decimal" placeholder="valor">`;
+    return `<input class="in" ${at} value="${esc(r.v || '')}" placeholder="texto">`;
+  };
+  $('#filtpop').innerHTML = `<div class="ph"><b>Filtrar</b><span class="hint">Mostra só o que passa em todas as regras${curBoard() ? ' (vale para ' + esc(curBoard().name) + ')' : ''}.</span></div>
+    <div class="srows">${l.map((r, i) => { const fd = all.find(f => f[0] === r.f); return `<div class="srow frow" data-i="${i}">
+      <select class="in" data-ff aria-label="Campo do filtro ${i + 1}">${opts(all.map(f => [f[0], f[1]]), r.f)}</select>
+      <select class="in" data-fo aria-label="Condição do filtro ${i + 1}">${opts(FOPS[fd[2]], r.op)}</select>
+      ${valIn(r, i, fd)}
+      <button type="button" class="ib" data-fx aria-label="Remover filtro ${i + 1}">${ic('x')}</button></div>`; }).join('') || '<p class="hint" style="margin:4px 0">Nenhum filtro: aparece tudo.</p>'}</div>
+    <div class="sacts"><button type="button" class="ghostbtn" data-fadd>+ Adicionar filtro</button>${l.length ? `<button type="button" class="ghostbtn" data-fclr>${ic('trash')} Limpar filtros</button>` : ''}</div>`;
+}
+const fNew = f => { const fd = filtFields().find(x => x[0] === f); return { f, op:FOPS[fd[2]][0][0], v:'' }; };
 const sortSummary = () => { const l = sorts(); return l.length ? l.map(s => fdef(s.f).n + (s.d === 'desc' ? ' ↓' : ' ↑')).join(', ') : 'Ordem manual'; };
 function matches(t) {
   const q = S.ui.q.trim().toLowerCase();
-  if (S.ui.tag && !t.tags.includes(S.ui.tag)) return false;
+  if (!filters().every(r => passF(t, r))) return false;
   if (!q) return true;
   return (t.title + ' ' + t.notes + ' ' + t.tags.join(' ') + ' ' + keyOf(t)).toLowerCase().includes(q);
 }
@@ -526,6 +604,7 @@ function applyTheme() {
   body.classList.toggle('m-dark', p.mode === 'dark');
   body.classList.toggle('dense', !!p.dense);
   body.classList.toggle('noxp', !cardOpt().xp);
+  body.classList.toggle('noside', !!S.ui.noside);
   body.style.setProperty('--acc', p.acc);
   body.style.setProperty('--acc-ink', lum(p.acc) > .45 ? '#16171b' : '#ffffff');
   const b = curBoard(), view = S.ui.view, home = view === 'semana' || view === 'habitos';
@@ -622,7 +701,12 @@ function drawTop() {
   $('#sort').dataset.n = n || '';
   if (!$('#sortpop').hidden) drawPop();
   $('.search').hidden = v === 'semana' || v === 'habitos';
-  $('#tagbar').innerHTML = S.ui.tag ? `<button type="button" id="cleartag">#${esc(S.ui.tag)} ✕</button>` : '';
+  const fl = showSort || v === 'matriz' ? filters() : [];
+  $('.filtw').hidden = !(showSort || v === 'matriz'); if ($('.filtw').hidden) closeFilt();
+  const nOn = fl.filter(r => NOVAL.includes(r.op) || (r.v != null && r.v !== '')).length;
+  $('#filt').dataset.n = nOn || ''; $('#filt span').textContent = nOn ? `Filtros (${nOn})` : 'Filtrar';
+  $('#tagbar').innerHTML = fl.map((r, i) => !NOVAL.includes(r.op) && (r.v == null || r.v === '') ? '' : `<span class="fpill"><button type="button" data-fpo>${esc(fDesc(r))}</button><button type="button" data-fpx="${i}" aria-label="Tirar filtro">✕</button></span>`).join('');
+  if (!$('#filtpop').hidden && !$('#filtpop').contains(document.activeElement)) drawFilt();
   $('#add span').textContent = v === 'habitos' ? 'Hábito' : 'Tarefa';
 }
 
@@ -646,6 +730,55 @@ function cardHtml(t) {
     ${foot ? `<div class="cf">${foot}</div>` : ''}
   </article>`;
 }
+/* ---- novo cartão no próprio quadro, como no Notion: nome em cima e as propriedades logo abaixo ---- */
+let DR = null;
+const newDraft = col => ({ col, title:'', impact:0, effort:0, due:'', tags:[], f:{}, open:null });
+function draftHtml(b) {
+  const d = DR, o = d.open;
+  const row = (k, icon, label, val, editor) => editor != null
+    ? `<div class="drow on"><span class="fi">${icon}</span><span class="dl">${esc(label)}</span>${editor}</div>`
+    : `<button type="button" class="drow" data-dro="${esc(k)}"><span class="fi">${icon}</span>${val ? `<span class="dl">${esc(label)}</span>${val}` : `<span class="add">Adicionar ${esc(label.toLowerCase())}</span>`}</button>`;
+  const tags = [...new Set(Object.values(S.tasks).flatMap(t => t.tags))].sort();
+  const cfRow = f => {
+    const v = d.f[f.id], k = 'cf:' + f.id, has = v != null && v !== '';
+    const show = f.type === 'scale' ? (has ? bar5(v, 'mc') : '') : f.type === 'check' ? (v ? '✓' : '') : has ? `<span>${esc(f.type === 'date' ? fmtD(parseDk(v)) : String(v))}</span>` : '';
+    if (o !== k || f.type === 'check') return row(k, FICON[f.type] || '#', f.name, show);
+    if (f.type === 'scale') return row(k, FICON.scale, f.name, '', scaleHtml('dr:' + k, v, SCL_N));
+    const typ = { num:'number', date:'date', url:'url' }[f.type] || 'text';
+    return row(k, FICON[f.type] || '#', f.name, '', `<input id="dr-cf-${esc(f.id)}" data-drf="${esc(f.id)}" class="pin" type="${typ}" value="${esc(has ? v : '')}" ${f.type === 'select' ? `list="dl-${esc(f.id)}"` : ''} placeholder="Enter confirma">${f.type === 'select' ? `<datalist id="dl-${esc(f.id)}">${(f.opts || []).map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`);
+  };
+  return `<div class="card draft" data-draft>
+    <div class="cm"><span class="chk" aria-hidden="true"></span><input id="dr-title" class="dt" placeholder="Digite um nome…" value="${esc(d.title)}" autocomplete="off" enterkeyhint="done" aria-label="Nome da nova tarefa"></div>
+    <div class="dprops">
+      ${row('impact', '▮', 'Impacto', d.impact ? bar5(d.impact, 'mi') : '', o === 'impact' ? scaleHtml('dr:impact', d.impact, IMP) : null)}
+      ${row('effort', '▮', 'Esforço', d.effort ? bar5(d.effort, 'me') : '', o === 'effort' ? scaleHtml('dr:effort', d.effort, EFF) : null)}
+      ${row('due', '◷', 'Prazo', d.due ? `<span>${fmtD(parseDk(d.due))}</span>` : '', o === 'due' ? `<input id="dr-due" type="date" class="pin" value="${esc(d.due)}">` : null)}
+      ${row('tags', '◈', 'Tags', d.tags.map(g => `<span class="chip" style="background:${tagColor(g)}">${esc(g)}</span>`).join(''), o === 'tags' ? `${d.tags.map(g => `<span class="chip" style="background:${tagColor(g)}">${esc(g)}</span>`).join('')}<input id="dr-tag" class="pin" list="dl-drtags" placeholder="tag e Enter"><datalist id="dl-drtags">${tags.map(g => `<option value="${esc(g)}">`).join('')}</datalist>` : null)}
+      ${fieldsOf(b).map(cfRow).join('')}
+    </div>
+    <div class="dacts"><button type="button" class="ghostbtn" data-dr="open">↗ Abrir como página</button><span class="hint">Enter cria · Esc cancela</span></div>
+  </div>`;
+}
+function draftTask() {
+  const b = curBoard(); if (!b || !DR) return null;
+  const t = newTask(b, DR.col, DR.title); if (!t) return null;
+  if (DR.impact) t.impact = DR.impact; if (DR.effort) t.effort = DR.effort; if (DR.due) t.due = DR.due;
+  t.tags = [...new Set([...t.tags, ...DR.tags])];
+  if (Object.keys(DR.f).length) t.f = { ...DR.f };
+  if (isDoneCol(b, t.col)) { t.doneAt = Date.now(); t.xp = calcXp(t); }
+  return t;
+}
+function createDraft(keepGoing) {
+  const t = draftTask(); if (!t) { $('#dr-title')?.focus(); return null; }
+  const col = DR.col; const inp = $('#dr-title'); if (inp) inp.value = '';
+  DR = keepGoing ? newDraft(col) : null;
+  putTask(t); return t;
+}
+function draftSet(k, v) {
+  if (k === 'impact' || k === 'effort') DR[k] = v;
+  else if (k.startsWith('cf:')) { const id = k.slice(3); if (v == null || v === '' || DR.f[id] === v) delete DR.f[id]; else DR.f[id] = v; }
+  DR.open = null; render(); setTimeout(() => $('#dr-title')?.focus({ preventScroll:true }), 30);
+}
 function vBoard() {
   const b = curBoard();
   if (!b) return vWelcome();
@@ -654,7 +787,7 @@ function vBoard() {
     return `<div class="col" data-c="${esc(c.id)}">
       <div class="colh">${c.done ? sp('leaf', 1, 'done-mark') : ''}<b>${esc(c.name)}</b><span class="n">${ts.length}</span><button type="button" class="ib" data-act="colmenu" aria-label="Opções da coluna">${ic('more')}</button></div>
       <div class="list" data-c="${esc(c.id)}">${ts.map(cardHtml).join('')}</div>
-      <form class="addf" data-c="${esc(c.id)}"><input id="add-${esc(c.id)}" placeholder="+ Adicionar tarefa" enterkeyhint="done" autocomplete="off" aria-label="Adicionar tarefa em ${esc(c.name)}"></form>
+      ${DR && DR.col === c.id ? draftHtml(b) : `<button type="button" class="addcard" data-act="newcard" data-c="${esc(c.id)}">+ Nova tarefa</button>`}
     </div>`;
   }).join('')}<button type="button" class="addcol" data-act="addcol">+ Nova coluna</button></div>`;
 }
@@ -1278,7 +1411,8 @@ function endDrag(cancel) {
   pend = false; draw();
 }
 document.addEventListener('pointerdown', e => {
-  const card = e.target.closest('#cols .card');
+  if (DR && !e.target.closest('.draft,[data-act=newcard],#sheet,#toast')) { if (DR.title.trim()) createDraft(false); else { DR = null; render(); } }
+  const card = e.target.closest('#cols .card:not(.draft)');
   if (!card || e.button > 0 || e.target.closest('button,input,a,[data-tag]')) return;
   press = { card, id:card.dataset.t, x:e.clientX, y:e.clientY, pid:e.pointerId, type:e.pointerType, started:false };
   if (e.pointerType !== 'mouse') { const st = press; st.timer = setTimeout(() => { if (press === st) startDrag(st, st.lx ?? st.x, st.ly ?? st.y); }, 280); }
@@ -1331,12 +1465,14 @@ $('#boards').addEventListener('click', e => {
   S.ui.board = b.dataset.b; if (S.ui.view === 'semana' || S.ui.view === 'habitos') S.ui.view = 'quadro'; go(S.ui.view);
 });
 $('#player').onclick = () => go('semana');
+$('#sidehide').onclick = () => { S.ui.noside = true; saveUi(); render(); };
+$('#sideshow').onclick = () => { S.ui.noside = false; saveUi(); render(); };
 $('#lvchip').onclick = () => go('semana');
 $('#newboard').onclick = () => openBoard();
 $('#gear').onclick = $('#gear2').onclick = openSettings;
 $('#add').onclick = newThing;
 $('#bsw').onclick = () => {
-  if (matchMedia('(max-width:900px)').matches) return openSwitch();
+  if (matchMedia('(max-width:900px)').matches || S.ui.noside) return openSwitch();
   if (S.ui.view === 'semana' || S.ui.view === 'habitos') return;
   if (curBoard()) openBoard(curBoard().id);
 };
@@ -1367,9 +1503,33 @@ function drawPop() {
     <div class="spre"><span class="hint">Atalhos</span>${SORT_PRE.map(([n, v], i) => `<button type="button" data-spre="${i}" aria-pressed="${JSON.stringify(v) === cur}">${esc(n)}</button>`).join('')}</div>
     <div class="ph" style="margin-top:14px"><b>Mostrar nos cartões</b></div>${cardFieldsHtml()}`;
 }
-function openPop() { drawPop(); $('#sortpop').hidden = false; $('#sort').setAttribute('aria-expanded', 'true'); }
+function openPop() { closeFilt(); drawPop(); $('#sortpop').hidden = false; $('#sort').setAttribute('aria-expanded', 'true'); }
 function closePop() { const p = $('#sortpop'); if (p && !p.hidden) { p.hidden = true; $('#sort').setAttribute('aria-expanded', 'false'); } }
 const setSorts = l => { S.ui.sorts = l; saveUi(); render(); };
+function openFilt() { closePop(); drawFilt(); $('#filtpop').hidden = false; $('#filt').setAttribute('aria-expanded', 'true'); if (!filters().length) setFilters([fNew('impact')]); }
+function closeFilt() { const p = $('#filtpop'); if (p && !p.hidden) { p.hidden = true; $('#filt').setAttribute('aria-expanded', 'false'); } }
+$('#filt').addEventListener('click', () => $('#filtpop').hidden ? openFilt() : closeFilt());
+$('#filtpop').addEventListener('click', e => {
+  const el = e.target, l = clone(filters()), i = +el.closest('[data-i]')?.dataset.i;
+  if (el.closest('[data-fx]')) l.splice(i, 1);
+  else if (el.closest('[data-fadd]')) l.push(fNew('status'));
+  else if (el.closest('[data-fclr]')) l.length = 0;
+  else return;
+  setFilters(l); drawFilt();
+});
+$('#filtpop').addEventListener('change', e => {
+  const el = e.target, l = clone(filters()), i = +el.closest('[data-i]')?.dataset.i;
+  if (el.matches('[data-ff]')) l[i] = fNew(el.value);
+  else if (el.matches('[data-fo]')) l[i].op = el.value;
+  else if (el.matches('[data-fvv]')) l[i].v = el.value;
+  else return;
+  setFilters(l); if (!el.matches('input')) drawFilt();
+});
+$('#filtpop').addEventListener('input', e => {
+  const el = e.target; if (!el.matches('input[data-fvv]')) return;
+  const l = clone(filters()), i = +el.closest('[data-i]').dataset.i; l[i].v = el.value;
+  S.ui.filt = { ...(S.ui.filt || {}), [fKey()]:l }; saveUi(); render();
+});
 $('#sort').addEventListener('click', () => $('#sortpop').hidden ? openPop() : closePop());
 $('#sortpop').addEventListener('click', e => {
   const el = e.target, l = clone(sorts()), i = +el.closest('[data-i]')?.dataset.i;
@@ -1386,11 +1546,14 @@ $('#sortpop').addEventListener('change', e => {
   if (el.matches('[data-sf]')) { l[i] = { f:el.value, d:defDir(el.value) }; return setSorts(l); }
   if (el.matches('[data-sd]')) { l[i].d = el.value; return setSorts(l); }
 });
-document.addEventListener('pointerdown', e => { if (!e.target.closest('.sortw')) closePop(); if (LM && !e.target.closest('#lmenu,[data-lc]')) closeLMenu(); });
+document.addEventListener('pointerdown', e => { if (!e.target.closest('.sortw')) closePop(); if (!e.target.closest('.filtw,#tagbar')) closeFilt(); if (LM && !e.target.closest('#lmenu,[data-lc]')) closeLMenu(); });
 addEventListener('resize', () => LM && placeLMenu());
 document.addEventListener('scroll', e => { if (LM && !e.target.closest?.('#lmenu')) placeLMenu(); }, true);
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sortpop').hidden) { closePop(); $('#sort').focus(); } if (e.key === 'Escape' && LM) closeLMenu(); });
-$('#tagbar').addEventListener('click', e => { if (e.target.closest('#cleartag')) { S.ui.tag = ''; render(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sortpop').hidden) { closePop(); $('#sort').focus(); } if (e.key === 'Escape' && LM) closeLMenu(); if (e.key === 'Escape' && !$('#filtpop').hidden) { closeFilt(); $('#filt').focus(); } });
+$('#tagbar').addEventListener('click', e => {
+  const x = e.target.closest('[data-fpx]'); if (x) { const l = filters(); l.splice(+x.dataset.fpx, 1); return setFilters(l); }
+  if (e.target.closest('[data-fpo]')) openFilt();
+});
 
 const view = $('#view');
 view.addEventListener('click', e => {
@@ -1398,12 +1561,24 @@ view.addEventListener('click', e => {
   const el = e.target;
   const act = el.closest('[data-act]')?.dataset.act;
   if (act === 'starter') return starter();
+  if (act === 'newcard') { if (DR?.title.trim()) createDraft(false); DR = newDraft(el.closest('[data-c]').dataset.c); render(); return setTimeout(() => $('#dr-title')?.focus(), 30); }
+  if (el.closest('.draft')) {
+    const sc = el.closest('.scl button'); if (sc) { const k = sc.parentElement.dataset.scl.slice(3); return draftSet(k, +sc.dataset.v); }
+    const ro = el.closest('[data-dro]');
+    if (ro) { const k = ro.dataset.dro, f = k.startsWith('cf:') && fieldById(k.slice(3)); if (f && f.type === 'check') return draftSet(k, !DR.f[f.id]); DR.open = DR.open === k ? null : k; render(); return setTimeout(() => document.querySelector('.draft .drow.on input')?.focus(), 30); }
+    if (el.closest('[data-dr="open"]')) {
+      if (DR.title.trim()) { const t = createDraft(false); if (t) setTimeout(() => openTask(t.id), 50); return; }
+      const b = curBoard(), d = DR; DR = null; render();
+      return openTask(null, normTask({ id:rid(), board:b.id, col:d.col, title:'', impact:d.impact || 3, effort:d.effort || 3, due:d.due, tags:d.tags, f:{ ...d.f }, created:Date.now() }));
+    }
+    return;
+  }
   if (act === 'blank') { S.started = true; save(); return openBoard(); }
   if (act === 'welsync') { e.preventDefault(); openSettings(); return setTimeout(() => $('#sy-box')?.scrollIntoView({ block:'center' }), 50); }
   if (act === 'addcol') { const b = curBoard(); BE = { ...clone(b), isNew:false }; BE.cols.push({ id:rid(), name:'Nova coluna', done:false }); const last = BE.cols.at(-1).id; drawBoardSheet('ce-' + last); return; }
   if (act === 'colmenu') { const b = curBoard(); BE = { ...clone(b), isNew:false }; return drawBoardSheet('ce-' + el.closest('.col').dataset.c); }
   if (act === 'hnew') return openHabit();
-  const tag = el.closest('[data-tag]'); if (tag) { S.ui.tag = tag.dataset.tag; return render(); }
+  const tag = el.closest('[data-tag]'); if (tag) { const l = filters(); if (!l.some(r => r.f === 'tags' && r.v === tag.dataset.tag)) setFilters([...l, { f:'tags', op:'has', v:tag.dataset.tag }]); return; }
   if (act === 'chk') { const c = el.closest('[data-t]'); const r = el.getBoundingClientRect(); return toggleDone(c.dataset.t, { x:r.left + r.width / 2, y:r.top }); }
   const fd = el.closest('[data-fdone]'); if (fd) { const r = fd.getBoundingClientRect(); return toggleDone(fd.dataset.fdone, { x:r.left + 12, y:r.top }); }
   const fo = el.closest('[data-focus]'); if (fo) { const t = clone(S.tasks[fo.dataset.focus]); t.focus = true; putTask(t); return toast('Adicionada ao foco da semana', () => { t.focus = false; putTask({ ...t }); }); }
@@ -1422,7 +1597,17 @@ view.addEventListener('click', e => {
   if (el.closest('a')) return;
   const t = el.closest('[data-t]'); if (t) return openTask(t.dataset.t);
 });
-view.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.card,tr[data-t]')) openTask(e.target.dataset.t); });
+view.addEventListener('keydown', e => {
+  const id = e.target.id;
+  if (DR && e.key === 'Escape') { e.stopPropagation(); DR = null; return render(); }
+  if (DR && e.key === 'Enter') {
+    if (id === 'dr-title') { e.preventDefault(); return createDraft(true); }
+    if (id === 'dr-tag') { e.preventDefault(); const v = e.target.value.trim().toLowerCase().replace(/^#/, '').replace(/\s+/g, '-'); if (v && !DR.tags.includes(v)) DR.tags.push(v); e.target.value = ''; DR.open = 'tags'; render(); return setTimeout(() => $('#dr-tag')?.focus(), 30); }
+    if (e.target.dataset.drf) { e.preventDefault(); const f = fieldById(e.target.dataset.drf); return draftSet('cf:' + f.id, f.type === 'num' ? (e.target.value === '' ? null : +e.target.value) : e.target.value.trim()); }
+  }
+  if (e.key === 'Enter' && e.target.matches('.card:not(.draft),tr[data-t]')) openTask(e.target.dataset.t);
+});
+view.addEventListener('input', e => { if (DR && e.target.id === 'dr-title') DR.title = e.target.value; });
 view.addEventListener('submit', e => {
   e.preventDefault();
   const f = e.target.closest('.addf'); if (!f) return;
@@ -1433,6 +1618,8 @@ view.addEventListener('submit', e => {
   input.value = ''; putTask(t);
 });
 view.addEventListener('change', e => {
+  if (DR && e.target.id === 'dr-due') { DR.due = e.target.value; return draftSet('due'); }
+  if (DR && e.target.dataset.drf) { const f = fieldById(e.target.dataset.drf); if (f.type === 'date' || f.type === 'select') return draftSet('cf:' + f.id, e.target.value); }
   if (e.target.id === 'opt-all') { S.ui.all = e.target.checked; render(); }
   if (e.target.id === 'opt-hide') { S.ui.hideDone = e.target.checked; render(); }
 });

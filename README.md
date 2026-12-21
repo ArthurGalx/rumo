@@ -9,6 +9,9 @@ Funciona no navegador do notebook e vira app no celular (PWA). Não depende de n
 - **Lista** tipo backlog do Jira, com códigos como `TRB-12`, filtro por quadro e por concluídas.
 - **Ordenação em camadas**, como no Notion: escolha campo e direção (ex.: *Impacto, maior → menor* e depois *Esforço, menor → maior*), adicione, suba ou tire regras. Atalhos para *maior impacto, menor esforço*, *impacto ÷ esforço*, *prazo* e *ordem manual* (arrastar).
 - **Cartões personalizáveis**: escolha o que aparece neles (tags, impacto, esforço, prazo, checklist, código TRB-12, XP), no botão de ordenar ou em Ajustes.
+- **Filtros** por qualquer campo (título, status, tags, impacto, esforço, prazo, campos criados…), com condições como *contém*, *é*, *maior ou igual a*, *já passou*.
+- **Página da tarefa no estilo Notion**, com campos criados por você (escala 1 a 5, número, texto, seleção, data, caixa, link), e **Lista em tabela** em que cada coluna ordena, some ou aparece.
+- **Novo cartão direto no quadro**: nome em cima e as propriedades logo abaixo. A barra lateral pode ser escondida.
 - **Matriz impacto × esforço**: vitórias rápidas, grandes apostas, pequenas tarefas e repensar.
 - **Hábitos** diários com meta (ex.: 2000 ml de água), sequência de dias, faixa da semana e relatório semanal.
 - **Semana gamificada**: XP por tarefa e hábito, níveis, desafios semanais, conquistas, foco da semana e um **jardim em pixel que cresce** com o XP até florescer quando você bate a meta.

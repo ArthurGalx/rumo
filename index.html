@@ -21,7 +21,7 @@
 <body>
 <div id="app">
   <aside id="side">
-    <div class="brand"><img class="logo" src="icons/icon.svg" alt="">Rumo</div>
+    <div class="brand"><img class="logo" src="icons/icon.svg" alt="">Rumo<button id="sidehide" class="ib" type="button" aria-label="Esconder barra lateral" title="Esconder barra lateral"><svg viewBox="0 0 24 24" class="i" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button></div>
     <button id="player" class="player" type="button" aria-label="Abrir semana"></button>
     <div class="sidehead">Quadros</div>
     <nav id="boards"></nav>
@@ -36,6 +36,7 @@
     <div id="bgimg"></div>
     <header id="top">
       <div class="row1">
+        <button id="sideshow" class="ib" type="button" aria-label="Mostrar barra lateral" title="Mostrar barra lateral"><svg viewBox="0 0 24 24" class="i" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
         <button id="bsw" type="button"><span id="bname">Rumo</span><svg viewBox="0 0 24 24" class="i" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
         <nav id="tabs" aria-label="Visões">
           <button type="button" data-v="quadro">Quadro</button>
@@ -50,6 +51,8 @@
       </div>
       <div class="row2">
         <label class="search"><svg viewBox="0 0 24 24" class="i" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><input id="q" type="search" placeholder="Buscar tarefas, tags ou códigos" autocomplete="off"></label>
+        <div class="sortw filtw"><button id="filt" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="filtpop"><svg viewBox="0 0 24 24" class="i" aria-hidden="true"><path d="M4 5h16l-6 8v5l-4 2v-7z"/></svg><span>Filtrar</span></button>
+          <div id="filtpop" class="pop" role="dialog" aria-label="Filtros" hidden></div></div>
         <div class="sortw"><button id="sort" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="sortpop"><svg viewBox="0 0 24 24" class="i" aria-hidden="true"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></svg><span id="sortlbl">Ordenar</span></button>
           <div id="sortpop" class="pop" role="dialog" aria-label="Ordenar e exibir" hidden></div></div>
         <button id="add" class="primary" type="button"><svg viewBox="0 0 24 24" class="i" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Tarefa</span></button>
