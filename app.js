@@ -395,6 +395,7 @@ function drawFilt() {
     return `<input class="in" ${at} value="${esc(r.v || '')}" placeholder="texto">`;
   };
   $('#filtpop').innerHTML = `<div class="ph"><b>Filtrar</b><span class="hint">Mostra só o que passa em todas as regras${curBoard() ? ' (vale para ' + esc(curBoard().name) + ')' : ''}.</span></div>
+    ${S.ui.view === 'matriz' || S.ui.view === 'lista' ? `<label class="toggle fp-all"><input type="checkbox" id="fp-all" ${S.ui.all ? 'checked' : ''}> Todos os quadros</label>` : ''}
     <div class="srows">${l.map((r, i) => { const fd = all.find(f => f[0] === r.f); return `<div class="srow frow" data-i="${i}">
       <select class="in" data-ff aria-label="Campo do filtro ${i + 1}">${opts(all.map(f => [f[0], f[1]]), r.f)}</select>
       <select class="in" data-fo aria-label="Condição do filtro ${i + 1}">${opts(FOPS[fd[2]], r.op)}</select>
@@ -743,6 +744,7 @@ function draw() {
   view.innerHTML = !Object.keys(S.boards).length && !S.started ? vWelcome()
     : v === 'lista' ? vList() : v === 'matriz' ? vMatrix() : v === 'semana' ? vWeek() : v === 'habitos' ? vHabits() : v === 'metas' ? vGoals() : vBoard();
   if ($('#cols') && scr.x != null) $('#cols').scrollLeft = scr.x;
+  updDots();
   if ($('#tblw') && scr.tx) $('#tblw').scrollLeft = scr.tx;
   placeLMenu();
   view.scrollTop = scr.y || 0;
@@ -866,7 +868,19 @@ function vBoard() {
       <div class="list" data-c="${esc(c.id)}">${ts.map(cardHtml).join('')}</div>
       ${DR && DR.col === c.id ? draftHtml(b) : `<button type="button" class="addcard" data-act="newcard" data-c="${esc(c.id)}">+ Nova tarefa</button>`}
     </div>`;
-  }).join('')}<button type="button" class="addcol" data-act="addcol">+ Nova coluna</button></div>`;
+  }).join('')}<button type="button" class="addcol" data-act="addcol">+ Nova coluna</button></div>
+  <div class="cdots" aria-hidden="true">${b.cols.map(() => '<i></i>').join('')}<i class="cadd"></i></div>`;
+}
+// no celular: qual fase está na tela (o quadro anda uma fase por vez)
+function colIdx() {
+  const c = $('#cols'); if (!c) return 0;
+  const f = c.querySelector('.col'); if (!f) return 0;
+  const step = f.getBoundingClientRect().width + parseFloat(getComputedStyle(c).columnGap || 0);
+  return Math.round(c.scrollLeft / step);
+}
+function updDots() {
+  const d = document.querySelectorAll('.cdots i'); if (!d.length) return;
+  const i = Math.min(colIdx(), d.length - 1); d.forEach((x, k) => x.classList.toggle('on', k === i));
 }
 function listTasks() {
   let l = Object.values(S.tasks).filter(t => (S.ui.all || t.board === S.ui.board) && matches(t));
@@ -1686,7 +1700,19 @@ function moveDrag(x, y) {
 function autoScroll() {
   if (!drag) return;
   const cols = $('#cols'), { x, y } = drag;
-  if (cols) { const r = cols.getBoundingClientRect(); if (x < r.left + 50) cols.scrollLeft -= 12; else if (x > r.right - 50) cols.scrollLeft += 12; }
+  if (cols) {
+    const r = cols.getBoundingClientRect(), edge = x < r.left + 44 ? -1 : x > r.right - 44 ? 1 : 0;
+    if (matchMedia('(max-width:900px)').matches) {
+      const now = performance.now();
+      if (!edge) drag.edgeT = 0;
+      else if (!drag.edgeT) drag.edgeT = now;
+      else if (now - drag.edgeT > 420) {
+        const f = cols.querySelector('.col'); drag.edgeT = now + 300;
+        cols.scrollBy({ left:edge * (f.getBoundingClientRect().width + parseFloat(getComputedStyle(cols).columnGap || 0)), behavior:'smooth' });
+        setTimeout(() => { if (drag) moveDrag(drag.x, drag.y); }, 380);
+      }
+    } else if (edge) cols.scrollLeft += edge * 12;
+  }
   const list = drag.el.parentElement;
   if (list) { const r = list.getBoundingClientRect(); if (y < r.top + 40) list.scrollTop -= 10; else if (y > r.bottom - 40) list.scrollTop += 10; }
   asRaf = requestAnimationFrame(autoScroll);
@@ -1782,7 +1808,7 @@ $('#bsw').onclick = () => {
   if (HOMEV.includes(S.ui.view)) return;
   if (curBoard()) openBoard(curBoard().id);
 };
-$('#q').addEventListener('input', e => { S.ui.q = e.target.value; render(); });
+$('#q').addEventListener('input', e => { S.ui.q = e.target.value; $('.search').classList.toggle('has', !!S.ui.q); render(); });
 /* ---- painel Ordenar e exibir ---- */
 function cardFieldsHtml() {
   const o = cardOpt();
@@ -1824,6 +1850,7 @@ $('#filtpop').addEventListener('click', e => {
   setFilters(l); drawFilt();
 });
 $('#filtpop').addEventListener('change', e => {
+  if (e.target.id === 'fp-all') { S.ui.all = e.target.checked; return render(); }
   const el = e.target, l = clone(filters()), i = +el.closest('[data-i]')?.dataset.i;
   if (el.matches('[data-ff]')) l[i] = fNew(el.value);
   else if (el.matches('[data-fo]')) l[i].op = el.value;
@@ -1862,6 +1889,7 @@ $('#tagbar').addEventListener('click', e => {
 });
 
 const view = $('#view');
+view.addEventListener('scroll', e => { if (e.target.id === 'cols') updDots(); }, true);
 view.addEventListener('click', e => {
   if (Date.now() - justDragged < 350) return;
   const el = e.target;
@@ -2175,7 +2203,7 @@ addEventListener('storage', e => { if (e.key === KEY) { load(); render(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); syncNow(); } else if (SY.dirty || saveT) { flushSave(); syncNow(); } }); // vira o dia / semana
 load();
 { const h = location.hash.slice(1); if (['quadro','lista','matriz','habitos','metas','semana'].includes(h)) S.ui.view = h; }
-$('#q').value = S.ui.q || '';
+$('#q').value = S.ui.q || ''; $('.search').classList.toggle('has', !!S.ui.q);
 /* regra de XP nova: recalcula uma vez o XP das tarefas já concluídas */
 if ((S.profile.xpv || 1) < XPV) {
   for (const t of Object.values(S.tasks)) if (t.doneAt && t.xp) t.xp = calcXp(t);
