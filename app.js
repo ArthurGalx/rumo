@@ -2226,7 +2226,11 @@ syncNow();
       document.documentElement.style.setProperty('--gap', (gap > 0 && gap < 90 ? gap : 0) + 'px');
       document.documentElement.classList.toggle('gapfix', gap > 0 && gap < 90);
     };
-    fit(); addEventListener('orientationchange', () => setTimeout(fit, 300)); addEventListener('pageshow', fit);
+    // o iOS às vezes encolhe a área útil depois de abrir ou recarregar: mede de novo sempre que ela muda
+    fit(); [120, 600, 1500].forEach(t => setTimeout(fit, t));
+    addEventListener('resize', fit); window.visualViewport?.addEventListener('resize', fit);
+    addEventListener('orientationchange', () => setTimeout(fit, 300)); addEventListener('pageshow', fit);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(fit, 200); });
   }
   let seen = 0; try { seen = +localStorage.getItem('rumo.inst') || 0; } catch {}
   if (ios && !standalone && Date.now() - seen > 3 * 864e5) {
