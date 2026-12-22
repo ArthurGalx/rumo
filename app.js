@@ -2236,6 +2236,19 @@ syncNow();
     document.body.appendChild(el);
   }
 }
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+// atualização automática: ao voltar para o app, procura versão nova; quando ela assume, recarrega a página
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  const hadCtl = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadCtl || reloading || drag || $('#sheet:not([hidden])') || DR) return;
+    reloading = true; saveUi(); location.reload();
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache:'none' }).then(reg => {
+    const check = () => reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+    setInterval(check, 30 * 60e3);
+  }).catch(() => {});
+}
 navigator.storage?.persist?.().catch(() => {});
 }
