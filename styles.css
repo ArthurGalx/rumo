@@ -884,7 +884,7 @@ button.glk{cursor:pointer}
   .fp-all{display:flex;margin:0 0 10px}
   .q{min-height:0}
   /* quadro: uma fase por tela, a vizinha aparecendo na borda */
-  #cols{scroll-snap-type:x mandatory;gap:8px;padding:6px 20px 28px;scroll-padding-inline:20px;overscroll-behavior-x:contain}
+  #cols{scroll-snap-type:x mandatory;gap:10px;padding:6px 30px 28px;scroll-padding-inline:30px;overscroll-behavior-x:contain}
   .col,.addcol{flex:0 0 calc(100% - 6px);scroll-snap-align:center;scroll-snap-stop:always}
   .cdots{display:flex;position:fixed;left:0;right:0;bottom:calc(76px + env(safe-area-inset-bottom));justify-content:center;gap:8px;z-index:20;pointer-events:none}
   .cdots i{flex:none;padding:0;margin:0;width:7px;height:7px;background:var(--hink);opacity:.35;transition:opacity .15s,transform .15s}
