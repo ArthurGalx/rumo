@@ -2224,6 +2224,7 @@ syncNow();
       const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
       const gap = Math.round(full - innerHeight);
       document.documentElement.style.setProperty('--gap', (gap > 0 && gap < 90 ? gap : 0) + 'px');
+      document.documentElement.classList.toggle('gapfix', gap > 0 && gap < 90);
     };
     fit(); addEventListener('orientationchange', () => setTimeout(fit, 300)); addEventListener('pageshow', fit);
   }

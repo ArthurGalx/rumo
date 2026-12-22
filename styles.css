@@ -74,7 +74,7 @@ button:disabled{opacity:.4;cursor:default}
 @keyframes glow{from{opacity:.2}to{opacity:1}}
 #top,#view{position:relative;z-index:1}
 
-#top{padding:14px clamp(14px,2vw,24px) 8px;padding-top:max(14px,env(safe-area-inset-top));color:var(--hink);display:flex;flex-direction:column;gap:10px}
+#top{padding:14px clamp(14px,2vw,24px) 8px;padding-top:max(14px,calc(var(--st) + 8px));color:var(--hink);display:flex;flex-direction:column;gap:10px}
 .row1,.row2{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 #bsw{display:flex;align-items:center;gap:6px;border:0;background:none;color:var(--hink);font:700 clamp(26px,3vw,36px)/1.05 var(--hf);padding:4px 8px;border-radius:12px;min-height:44px;text-align:left;text-shadow:0 1px 0 rgb(255 255 255/.35)}
 #bsw:hover{background:var(--glass)}
@@ -370,19 +370,19 @@ textarea.in{resize:vertical;min-height:90px;line-height:1.5}
   #bsw{font-size:27px}
   .row2{flex-wrap:nowrap}
   .search{flex:1 1 auto}
-  #main{padding-bottom:calc(66px + env(safe-area-inset-bottom))}
+  #main{padding-bottom:calc(66px + var(--sb))}
   #cols{scroll-snap-type:x proximity;gap:12px}
   .col{flex-basis:min(86vw,340px);scroll-snap-align:start}
   .addcol{flex-basis:min(70vw,260px)}
-  #bnav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));position:fixed;inset:auto 0 0;z-index:30;background:var(--panel);border-top:1.5px dashed var(--stitch);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+  #bnav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));position:fixed;inset:auto 0 0;z-index:30;background:var(--panel);border-top:1.5px dashed var(--stitch);padding:6px 4px calc(6px + var(--sb))}
   #bnav button{border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:800;color:var(--mute);min-height:52px;justify-content:center;padding:0}
   #bnav button[aria-current=true]{color:var(--ink)}
   #bnav button[aria-current=true] .i{color:var(--acc)}
   #fab{align-self:center;justify-self:center;width:52px;height:52px;border-radius:50% 50% 50% 14px!important;background:var(--acc)!important;color:var(--acc-ink)!important;box-shadow:0 4px 0 rgb(0 0 0/.18)}
   #fab .i{width:26px;height:26px}
   #sheet{place-items:end stretch;padding:0}
-  .dlg{width:100%;border-radius:24px 24px 0 0;max-height:92vh;padding-bottom:calc(22px + env(safe-area-inset-bottom))}
-  #toast{bottom:calc(82px + env(safe-area-inset-bottom))}
+  .dlg{width:100%;border-radius:24px 24px 0 0;max-height:calc(100% - var(--st) - 14px);padding-bottom:calc(22px + var(--sb))}
+  #toast{bottom:calc(82px + var(--sb))}
   .lrow{grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:12px 10px}
   .lrow.hd{display:none}
   .lrow .key{grid-row:1;grid-column:1;font-size:12.5px;color:var(--mute)}
@@ -584,7 +584,7 @@ body.m-dark #main.bg-paisagem{--hink:#fff6d0;--glass:rgb(15 22 12/.7)}
   #sort,#filt{padding:0 12px;position:relative}
   #sort span,#filt span{display:none}
   #sort[data-n]:not([data-n=""])::after,#filt[data-n]:not([data-n=""])::after{content:attr(data-n);position:absolute;top:-6px;right:-6px;background:var(--acc);color:#fff;font:800 11px/18px Nunito,sans-serif;min-width:18px;height:18px;text-align:center;box-shadow:0 0 0 2px var(--edge)}
-  .pop{position:fixed;left:12px;right:12px;width:auto;top:auto;bottom:calc(84px + env(safe-area-inset-bottom));max-height:70vh;overflow-y:auto}
+  .pop{position:fixed;left:12px;right:12px;width:auto;top:auto;bottom:calc(84px + var(--sb));max-height:70vh;overflow-y:auto}
   .srow{grid-template-columns:24px 1fr 38px 38px;grid-template-areas:"n f u x" ". d d d";gap:4px 6px}
   .srow .sn{grid-area:n}.srow [data-sf]{grid-area:f}.srow [data-sd]{grid-area:d}.srow [data-sup]{grid-area:u}.srow [data-sx]{grid-area:x}
   .srow .in{font-size:15px}
@@ -659,7 +659,7 @@ textarea.pin.grow{resize:none;overflow:hidden;line-height:1.6;font-size:16.5px;m
 .cfv em{font-style:normal;color:var(--mute);font-weight:700}
 .mt.mc{--c:var(--acc)}
 @media (max-width:900px){
-  .dlg.page{padding:14px 16px calc(24px + env(safe-area-inset-bottom))}
+  .dlg.page{padding:14px 16px calc(24px + var(--sb))}
   .pr{grid-template-columns:118px minmax(0,1fr);gap:4px}
   .pl{font-size:14px;gap:6px;padding:6px 2px}
   .pl .fi{display:none}
@@ -747,14 +747,14 @@ button.drow:hover{background:var(--card2);color:var(--ink)}
 .seg button[aria-pressed=true] .lb{color:var(--acc)}
 /* folhas: o X fica sempre à vista e a folha cabe na tela visível do celular (barras do Safari incluídas) */
 .dlg > div > .dh:first-child,.dlg > form > .dh:first-child{position:sticky;top:-22px;z-index:3;background:var(--panel);margin:-22px -22px 14px;padding:16px 22px 10px;box-shadow:0 2px 0 0 var(--line)}
-@media (max-width:900px){.dlg{max-height:85vh;max-height:calc(100dvh - 10px)}}
+@media (max-width:900px){.dlg{max-height:85vh;max-height:calc(100dvh - var(--st) - 14px)}}
 @media (max-width:900px){.pg-top{top:-14px}}
 /* jeito de app no celular */
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
 button,a,input,select,textarea,label,.card,tr{touch-action:manipulation}
 @media (max-width:900px){input,select,textarea{font-size:max(16px,1em)}}
-.inst{position:fixed;left:10px;right:10px;bottom:calc(86px + env(safe-area-inset-bottom));z-index:25;display:flex;gap:12px;align-items:flex-start;background:var(--panel);color:var(--ink);padding:12px;box-shadow:var(--px),0 8px 0 0 rgb(40 20 0/.25),var(--bevel)}
+.inst{position:fixed;left:10px;right:10px;bottom:calc(86px + var(--sb));z-index:25;display:flex;gap:12px;align-items:flex-start;background:var(--panel);color:var(--ink);padding:12px;box-shadow:var(--px),0 8px 0 0 rgb(40 20 0/.25),var(--bevel)}
 .inst img{width:44px;height:44px;image-rendering:pixelated;flex:none}
 .inst div{display:flex;flex-direction:column;gap:2px;font-size:14px;line-height:1.4}
 .inst div > b{font:600 16px var(--hf)}
@@ -762,15 +762,20 @@ button,a,input,select,textarea,label,.card,tr{touch-action:manipulation}
 .inst button{flex:none;border:0;background:var(--card2);color:var(--ink);width:36px;height:36px;display:grid;place-items:center}
 @media (min-width:901px){.inst{display:none}}
 
+/* margens seguras do iPhone (barra de status em cima, barrinha de gestos embaixo) */
+:root{--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+/* App instalado com a faixa esticada: o iOS informa 0 embaixo, mas a barrinha de gestos está lá */
+html.standalone{--st:max(env(safe-area-inset-top,0px),20px)}
+html.standalone.gapfix{--sb:max(env(safe-area-inset-bottom,0px),26px)}
 /* App instalado no iPhone: cobre a faixa que o iOS deixa sobrando embaixo */
 html.standalone,html.standalone body{height:calc(100% + var(--gap,0px))}
 html.standalone #sheet,html.standalone #fx{bottom:calc(-1 * var(--gap,0px))}
 @media (max-width:900px){
   html.standalone #bnav{bottom:calc(-1 * var(--gap,0px))}
-  html.standalone .pop{bottom:calc(84px + env(safe-area-inset-bottom) - var(--gap,0px))}
-  html.standalone .inst{bottom:calc(86px + env(safe-area-inset-bottom) - var(--gap,0px))}
+  html.standalone .pop{bottom:calc(84px + var(--sb) - var(--gap,0px))}
+  html.standalone .inst{bottom:calc(86px + var(--sb) - var(--gap,0px))}
 }
-@media (max-width:900px){html.standalone #toast{bottom:calc(82px + env(safe-area-inset-bottom) - var(--gap,0px))}}
+@media (max-width:900px){html.standalone #toast{bottom:calc(82px + var(--sb) - var(--gap,0px))}}
 /* hábitos de semana e mês */
 .hh2{font-size:17px;margin-top:22px}
 .hfq{font:600 11.5px "Nunito",sans-serif;color:var(--mute);white-space:nowrap}
@@ -862,7 +867,7 @@ button.glk{cursor:pointer}
 /* ---- celular: topo numa linha só e quadro que anda uma fase por vez (como no Trello) ---- */
 .cdots{display:none}
 @media (max-width:900px){
-  #top{flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px;padding-top:max(8px,env(safe-area-inset-top));padding-bottom:4px}
+  #top{flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px;padding-top:max(14px,calc(var(--st) + 10px));padding-bottom:6px}
   .row1,.row2{display:contents}
   .row1 .sp,#lvchip,body.noside #lvchip{display:none}
   #bsw{order:0;flex:1 1 0;min-width:0;font-size:24px;padding:4px 2px}
@@ -876,7 +881,7 @@ button.glk{cursor:pointer}
   /* busca vira um botão; ao tocar, abre por cima do título */
   .search{flex:0 0 42px;width:42px;height:42px;min-height:42px;padding:0;justify-content:center;cursor:pointer;position:relative}
   .search input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
-  .search:focus-within{position:absolute;left:14px;right:14px;top:max(8px,env(safe-area-inset-top));width:auto;z-index:50;justify-content:flex-start;padding:0 12px;background:var(--panel);color:var(--ink)}
+  .search:focus-within{position:absolute;left:14px;right:14px;top:max(14px,calc(var(--st) + 10px));width:auto;z-index:50;justify-content:flex-start;padding:0 12px;background:var(--panel);color:var(--ink)}
   .search:focus-within input{position:static;opacity:1;width:auto;height:auto;flex:1;pointer-events:auto;color:var(--ink)}
   .search.has:not(:focus-within)::after{content:'';position:absolute;top:5px;right:5px;width:8px;height:8px;background:var(--acc);box-shadow:0 0 0 2px var(--panel)}
   /* "Todos os quadros" da matriz fica dentro do filtro */
@@ -886,7 +891,7 @@ button.glk{cursor:pointer}
   /* quadro: uma fase por tela, a vizinha aparecendo na borda */
   #cols{scroll-snap-type:x mandatory;gap:10px;padding:6px 30px 28px;scroll-padding-inline:30px;overscroll-behavior-x:contain}
   .col,.addcol{flex:0 0 calc(100% - 6px);scroll-snap-align:center;scroll-snap-stop:always}
-  .cdots{display:flex;position:fixed;left:0;right:0;bottom:calc(76px + env(safe-area-inset-bottom));justify-content:center;gap:8px;z-index:20;pointer-events:none}
+  .cdots{display:flex;position:fixed;left:0;right:0;bottom:calc(76px + var(--sb));justify-content:center;gap:8px;z-index:20;pointer-events:none}
   .cdots i{flex:none;padding:0;margin:0;width:7px;height:7px;background:var(--hink);opacity:.35;transition:opacity .15s,transform .15s}
   .cdots i.on{opacity:1;transform:scale(1.25)}
   .cdots i.cadd{background:none;box-shadow:inset 0 0 0 2px var(--hink)}
@@ -895,7 +900,7 @@ button.glk{cursor:pointer}
   .hero .garden img{width:90px;height:108px}
   .hero .garden small{font-size:12px;text-align:center}
   .hero .side3{grid-column:1/-1}
-  html.standalone .cdots{bottom:calc(76px + env(safe-area-inset-bottom) - var(--gap,0px))}
+  html.standalone .cdots{bottom:calc(76px + var(--sb) - var(--gap,0px))}
 }
 @media (min-width:901px){.fp-all{display:none}}
 .colh b small,.wk h2 small,.hh small,.lhead h2 small,.dlg h2 small{word-spacing:normal}
