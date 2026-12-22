@@ -922,7 +922,7 @@ function vList() {
   const ss = sorts();
   const arrow = k => { const i = ss.findIndex(x => x.f === k); return i < 0 ? '' : `<span class="sa">${ss[i].d === 'desc' ? '↓' : '↑'}${ss.length > 1 ? i + 1 : ''}</span>`; };
   return `<div class="panel">
-    <div class="lhead"><h2>Lista${S.ui.all ? ' de todos os quadros' : ''}</h2>
+    <div class="lhead"><h2>Lista${S.ui.all ? ' de todos os quadros' : ''}</h2><button type="button" class="ghostbtn mnew" data-act="newtask">+ Nova tarefa</button>
       <label class="toggle"><input type="checkbox" id="opt-all" ${S.ui.all ? 'checked' : ''}> Todos os quadros</label>
       <label class="toggle"><input type="checkbox" id="opt-hide" ${S.ui.hideDone ? 'checked' : ''}> Ocultar concluídas</label></div>
     <div class="tblw" id="tblw"><table class="tbl">
@@ -984,6 +984,7 @@ function vMatrix() {
     ['pit', 'Repensar', 'Pouco impacto, muito esforço: delegue, adie ou corte.', t => t.impact < 3 && t.effort > 2]
   ];
   return `<div class="lhead onfield"><label class="toggle"><input type="checkbox" id="opt-all" ${S.ui.all ? 'checked' : ''}> Todos os quadros</label></div>
+    <button type="button" class="ghostbtn mnew" data-act="newtask">+ Nova tarefa</button>
   <div class="mx"><div class="ax y"><span>Impacto ↑</span></div>${Q.map(([k, n, d, f]) => {
     const ts = l.filter(f);
     return `<section class="q ${k}"><h3>${sp(['sun', 'sprout', 'leaf', 'mush'][Q.findIndex(q => q[0] === k)], 2)}${n}<span>${ts.length}</span></h3><p>${d}</p>
@@ -1790,7 +1791,7 @@ function starter() {
 }
 
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) go(b.dataset.v); });
-$('#bnav').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) go(b.dataset.v); else if (e.target.closest('#fab')) newThing(); });
+$('#bnav').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) go(b.dataset.v); });
 $('#boards').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.v) return go(b.dataset.v);
@@ -1928,6 +1929,7 @@ view.addEventListener('click', e => {
   if (act === 'addcol') { const b = curBoard(); BE = { ...clone(b), isNew:false }; BE.cols.push({ id:rid(), name:'Nova coluna', done:false }); const last = BE.cols.at(-1).id; drawBoardSheet('ce-' + last); return; }
   if (act === 'colmenu') { const b = curBoard(); BE = { ...clone(b), isNew:false }; return drawBoardSheet('ce-' + el.closest('.col').dataset.c); }
   if (act === 'hnew') return openHabit();
+  if (act === 'newtask') return newThing();
   const tag = el.closest('[data-tag]'); if (tag) { const l = filters(); if (!l.some(r => r.f === 'tags' && r.v === tag.dataset.tag)) setFilters([...l, { f:'tags', op:'has', v:tag.dataset.tag }]); return; }
   if (act === 'chk') { const c = el.closest('[data-t]'); const r = el.getBoundingClientRect(); return toggleDone(c.dataset.t, { x:r.left + r.width / 2, y:r.top }); }
   const fd = el.closest('[data-fdone]'); if (fd) { const r = fd.getBoundingClientRect(); return toggleDone(fd.dataset.fdone, { x:r.left + 12, y:r.top }); }
