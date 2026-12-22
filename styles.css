@@ -768,7 +768,9 @@ button,a,input,select,textarea,label,.card,tr{touch-action:manipulation}
 html.standalone{--st:max(env(safe-area-inset-top,0px),20px)}
 html.standalone.gapfix{--sb:max(env(safe-area-inset-bottom,0px),26px)}
 /* App instalado no iPhone: cobre a faixa que o iOS deixa sobrando embaixo */
-html.standalone,html.standalone body{height:calc(100% + var(--gap,0px))}
+html.standalone{height:calc(100% + var(--gapfill,0px))}
+/* o app ocupa exatamente a tela: a janela atual mais o que falta até o fim */
+html.standalone #app{height:calc(100% - var(--gapfill,0px) + var(--gap,0px))}
 html.standalone #sheet,html.standalone #fx{bottom:calc(-1 * var(--gap,0px))}
 @media (max-width:900px){
   html.standalone #bnav{bottom:calc(-1 * var(--gap,0px))}

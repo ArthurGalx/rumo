@@ -2219,17 +2219,30 @@ syncNow();
   document.documentElement.classList.toggle('standalone', !!standalone);
   /* App da Tela de Início no iPhone: o iOS às vezes deixa a área útil mais baixa que a tela, sobrando uma faixa vazia embaixo. Mede a sobra e estica a página até o fim. */
   if (ios && standalone) {
+    // gap: quanto falta agora até o fim da tela (desloca a barra de baixo e as janelas).
+    // fill: o maior gap já visto nesta orientação; estica a página e nunca volta a zero sozinho,
+    // porque esticar faz o iOS devolver a tela inteira, e desfazer criaria um vai e volta.
+    let fill = 0;
+    const root = document.documentElement;
     const fit = () => {
       const portrait = matchMedia('(orientation: portrait)').matches;
       const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
-      const gap = Math.round(full - innerHeight);
-      document.documentElement.style.setProperty('--gap', (gap > 0 && gap < 90 ? gap : 0) + 'px');
-      document.documentElement.classList.toggle('gapfix', gap > 0 && gap < 90);
+      let gap = Math.round(full - innerHeight); if (!(gap > 0 && gap < 90)) gap = 0;
+      fill = Math.max(fill, gap);
+      root.style.setProperty('--gap', gap + 'px');
+      root.style.setProperty('--gapfill', fill + 'px');
+      root.classList.toggle('gapfix', gap > 0);
+      if (DBG) dbg();
     };
-    // o iOS às vezes encolhe a área útil depois de abrir ou recarregar: mede de novo sempre que ela muda
+    const DBG = /[?&]debug\b/.test(location.search);
+    const dbg = () => {
+      let el = $('#dbg'); if (!el) { el = document.createElement('div'); el.id = 'dbg'; el.style.cssText = 'position:fixed;left:8px;top:40%;z-index:99;background:#000c;color:#fff;font:12px monospace;padding:6px;pointer-events:none;white-space:pre'; document.body.appendChild(el); }
+      const cs = getComputedStyle(root);
+      el.textContent = `tela ${screen.height}  janela ${innerHeight}  visual ${Math.round(visualViewport?.height || 0)}\ngap ${cs.getPropertyValue('--gap')}  fill ${cs.getPropertyValue('--gapfill')}\nsb ${getComputedStyle($('#bnav')).paddingBottom}`;
+    };
     fit(); [120, 600, 1500].forEach(t => setTimeout(fit, t));
     addEventListener('resize', fit); window.visualViewport?.addEventListener('resize', fit);
-    addEventListener('orientationchange', () => setTimeout(fit, 300)); addEventListener('pageshow', fit);
+    addEventListener('orientationchange', () => { fill = 0; setTimeout(fit, 300); }); addEventListener('pageshow', fit);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(fit, 200); });
   }
   let seen = 0; try { seen = +localStorage.getItem('rumo.inst') || 0; } catch {}
