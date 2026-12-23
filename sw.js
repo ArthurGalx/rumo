@@ -1,5 +1,5 @@
 /* Service worker: guarda o app para abrir sem internet. Mude VERSION a cada atualização. */
-const VERSION = 'rumo-v27';
+const VERSION = 'rumo-v28';
 const SHELL = ['./', 'index.html', 'styles.css', 'pixel.js', 'app.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {

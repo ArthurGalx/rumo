@@ -14,7 +14,13 @@ Funciona no navegador do notebook e vira app no celular (PWA). Não depende de n
 - **Novo cartão direto no quadro**: nome em cima e as propriedades logo abaixo. A barra lateral pode ser escondida.
 - **Matriz impacto × esforço**: vitórias rápidas, grandes apostas, pequenas tarefas e repensar.
 - **Hábitos** diários com meta (ex.: 2000 ml de água), sequência de dias, faixa da semana e relatório semanal.
-- **Metas** do ano, de 5 e de 10 anos. Metas do ano por tema ou prioridade, com status (ainda não, tentando, feita) e barra de progresso. Metas longas guardam as versões antigas quando você reescreve. Tarefas e hábitos podem ser ligados a uma meta. Guia de revisão anual e botão para trazer o que ficou para o ano seguinte. Importa a planilha de metas em CSV (colunas Objetivo, Prioridade, Tema, Feito?, Tentando).
+- **Metas** do ano, de 5 e de 10 anos. Metas do ano por tema ou prioridade, com status (ainda não, tentando, feita) e barra de progresso. Metas longas guardam as versões antigas quando você reescreve. Tarefas e hábitos podem ser ligados a uma meta. Guia de revisão anual e botão para trazer o que ficou para o ano seguinte. Importa a planilha de metas em CSV (colunas Objetivo, Prioridade, Tema, Feito?, Tentando). Metas com número (começo, agora e alvo) mostram a barra e dizem se você está no ritmo do ano.
+- **Hoje**: as tarefas com prazo hoje ou atrasadas, o foco da semana e os hábitos do dia, tudo numa tela. O app abre nela na primeira vez de cada dia.
+- **Tarefas que se repetem** (todo dia, dias úteis, toda semana, todo mês, todo ano): ao concluir, a próxima aparece com o novo prazo.
+- **Concluídas antigas** saem do quadro depois de 14 dias (dá para mudar em Ajustes). Continuam na busca e no XP.
+- **Revisão da semana**: três passos (o que fez, o que ficou para trás, o próximo foco) e +30 XP.
+- **Adicionar de fora**: o endereço `?add=texto` cria a tarefa (bom para o app Atalhos do iPhone). Com a sincronização ligada, arquivos `entrada…` no Gist também viram tarefas.
+- **Prazos no Calendário**: baixa um arquivo .ics com as tarefas abertas que têm prazo.
 - **Subtarefas** como no Jira: divida uma tarefa em subtarefas na página dela. Cada subtarefa é um cartão próprio, com status, e a principal mostra uma barra de conclusão. Dá para esconder as subtarefas do quadro em "Mostrar nos cartões".
 - **Semana gamificada**: XP por tarefa e hábito, níveis, desafios semanais, conquistas, foco da semana e um **jardim em pixel que cresce** com o XP até florescer quando você bate a meta.
 - **Personalização**: cor e fundo de cada quadro (grama em pixel, paisagem solarpunk pixelizada ou sua própria imagem), cor de destaque, claro/escuro, cartões compactos, meta semanal.

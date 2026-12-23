@@ -62,7 +62,8 @@ const DEF = { mode:'auto', acc:'#b5533c', dense:false, goal:300 };
 // o que aparece no rodapé do cartão (personalizável)
 const CARDF = [['tags', 'Tags'], ['imp', 'Impacto'], ['eff', 'Esforço'], ['due', 'Prazo'], ['ck', 'Checklist'], ['sub', 'Barra das subtarefas'], ['subc', 'Subtarefas como cartões'], ['key', 'Código (TRB-12)'], ['xp', 'XP']];
 const CARD_DEF = { tags:true, imp:true, eff:true, due:true, ck:true, sub:true, subc:true, key:false, xp:false };
-const HOMEV = ['semana', 'habitos', 'metas'];
+const HOMEV = ['hoje', 'semana', 'habitos', 'metas'];
+const VIEWS = ['hoje', 'quadro', 'lista', 'matriz', 'habitos', 'metas', 'semana'];
 const cardOpt = () => ({ ...CARD_DEF, ...(S.profile.card || {}) });
 const KEY = 'rumo.v1', UIKEY = 'rumo.ui';
 const HABIT_XP = 8;
@@ -125,7 +126,47 @@ function normTask(t) {
   t.notes = t.notes || ''; t.due = t.due || ''; t.focus = !!t.focus; t.xp = t.xp || 0; t.doneAt = t.doneAt || null;
   return t;
 }
-const putTask = t => { S.tasks[t.id] = t; save(); render(); };
+// tarefa que se repete: ao concluir, nasce a próxima; ao reabrir (ou desfazer), a próxima some se ninguém mexeu nela
+const putTask = t => {
+  const old = S.tasks[t.id];
+  if (t.rep && t.doneAt) {
+    if (!t.repNext && old?.repNext) t.repNext = old.repNext;
+    if (!t.repNext) { const n = spawnNext(t); if (n) { t.repNext = n.id; REPMSG = 'próxima em ' + fmtD(parseDk(n.due)); } }
+  } else if (!t.doneAt && (t.repNext || old?.repNext)) {
+    const nid = t.repNext || old.repNext, n = S.tasks[nid];
+    if (n && !n.doneAt && n.repOf === t.id) delete S.tasks[nid];
+    delete t.repNext;
+  }
+  S.tasks[t.id] = t; save(); render();
+};
+let REPMSG = '';
+const REP = { dia:'Todo dia', uteis:'Dias úteis (seg a sex)', semana:'Toda semana', mes:'Todo mês', ano:'Todo ano' };
+function nextDue(rep, from) {
+  const today = startOfDay(Date.now()), base = from ? parseDk(from) : new Date(today), day = base.getDate();
+  const step = x => { const n = new Date(x);
+    if (rep === 'dia') n.setDate(n.getDate() + 1);
+    else if (rep === 'uteis') { do n.setDate(n.getDate() + 1); while (n.getDay() === 0 || n.getDay() === 6); }
+    else if (rep === 'semana') n.setDate(n.getDate() + 7);
+    else if (rep === 'mes') { n.setDate(1); n.setMonth(n.getMonth() + 1); n.setDate(Math.min(day, new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate())); }
+    else n.setFullYear(n.getFullYear() + 1);
+    return n.getTime(); };
+  let d = base.getTime(), i = 0;
+  do d = step(d); while (d <= today && i++ < 4000);
+  return dk(d);
+}
+function spawnNext(t) {
+  const b = S.boards[t.board]; if (!b || !REP[t.rep]) return null;
+  const col = t.prevCol && b.cols.some(c => c.id === t.prevCol && !c.done) ? t.prevCol : (b.cols.find(c => !c.done) || b.cols[0]).id;
+  b.seq = (b.seq || 0) + 1; S.boards[b.id] = b;
+  const n = normTask({ id:rid(), board:b.id, col, title:t.title, impact:t.impact, effort:t.effort, tags:[...t.tags], notes:t.notes,
+    checks:t.checks.map(c => ({ ...c, d:false })), due:nextDue(t.rep, t.due), rep:t.rep, focus:false, num:b.seq, created:Date.now(), repOf:t.id,
+    order:Math.max(0, ...Object.values(S.tasks).filter(x => x.col === col).map(x => x.order || 0)) + 1 });
+  if (t.goal) n.goal = t.goal; if (t.f) n.f = clone(t.f); if (t.parent && S.tasks[t.parent]) n.parent = t.parent;
+  S.tasks[n.id] = n; return n;
+}
+// concluídas há muito tempo saem do quadro e da lista (continuam na busca, no XP e nas estatísticas)
+const archDays = () => S.profile.arch ?? 14;
+const archived = t => { const d = archDays(); return d > 0 && !!t.doneAt && t.doneAt < Date.now() - d * 864e5 && isDone(t); };
 const putBoard = b => { S.boards[b.id] = b; save(); render(); };
 const putHabit = h => { S.habits[h.id] = h; save(); render(); };
 const putGoal = g => { S.goals[g.id] = g; save(); render(); };
@@ -150,13 +191,14 @@ async function gh(path, opt = {}) {
 }
 async function readGist() {
   const g = await gh('/gists/' + SY.cfg.gist);
+  SY.inbox = Object.values(g.files || {}).filter(x => /^entrada/i.test(x.filename || '')).map(x => ({ name:x.filename, text:x.content || '' }));
   const f = g.files?.[GIST_FILE];
   if (!f) return null;
   let txt = f.content;
   if (f.truncated) { const r = await fetch(f.raw_url, { cache:'no-store' }); txt = await r.text(); }
   try { return JSON.parse(txt); } catch { return null; }
 }
-const gistBody = d => JSON.stringify({ files:{ [GIST_FILE]:{ content:JSON.stringify({ app:'rumo', v:2, at:new Date().toISOString(), ...d }) } } });
+const gistBody = (d, rm = []) => JSON.stringify({ files:{ [GIST_FILE]:{ content:JSON.stringify({ app:'rumo', v:2, at:new Date().toISOString(), ...d }) }, ...Object.fromEntries(rm.map(n => [n, null])) } });
 
 // Mescla item a item: vence quem mudou por último; uma exclusão vence se for mais nova que a última mudança.
 const DEL_KEEP = 60 * 864e5;
@@ -203,9 +245,15 @@ async function syncNow(manual) {
   try {
     flushSave();
     const remote = sortKeys(await readGist() || {});
+    // caixa de entrada: arquivos "entrada…" que o atalho do iPhone grava no Gist viram tarefas
+    const inbox = SY.inbox || []; SY.inbox = [];
+    if (inbox.length) {
+      const got = inbox.flatMap(f => f.text.split(/\r?\n/)).map(quickAdd).filter(Boolean);
+      if (got.length) { persist(); render(); toast(got.length > 1 ? `${got.length} tarefas chegaram pelo atalho` : `Chegou pelo atalho: ${got[0].title}`); }
+    }
     const local = sortKeys(JSON.parse(JSON.stringify(dataOf())));
     const m = sortKeys(mergeData(local, remote));
-    if (!sameData(m, remote)) await gh('/gists/' + SY.cfg.gist, { method:'PATCH', body:gistBody(m) });
+    if (!sameData(m, remote) || inbox.length) await gh('/gists/' + SY.cfg.gist, { method:'PATCH', body:gistBody(m, inbox.map(f => f.name)) });
     if (!sameData(m, local)) {
       if (E || HE || BE) { SY.again = true; } else { applyData(JSON.parse(JSON.stringify(m))); if (!manual) toast('Atualizado com o outro aparelho'); }
     }
@@ -408,7 +456,7 @@ const sortSummary = () => { const l = sorts(); return l.length ? l.map(s => fdef
 function matches(t) {
   const q = S.ui.q.trim().toLowerCase();
   if (!filters().every(r => passF(t, r))) return false;
-  if (!q) return true;
+  if (!q) return S.ui.arch || !archived(t);
   return (t.title + ' ' + t.notes + ' ' + t.tags.join(' ') + ' ' + keyOf(t)).toLowerCase().includes(q);
 }
 /* subtarefas (como no Jira): uma tarefa pode ter filhas, só um nível. A filha é uma tarefa normal,
@@ -426,19 +474,28 @@ function colTasks(b, c) {
 function newTask(b, colId, raw) {
   const p = parseQuick(raw);
   if (!p.title) return null;
+  if (p.board && p.board !== b.id) { b = S.boards[p.board]; colId = null; }
   const col = colId || b.cols.find(c => !c.done)?.id || b.cols[0]?.id;
   const max = Math.max(0, ...Object.values(S.tasks).filter(t => t.col === col).map(t => t.order || 0));
   b.seq = (b.seq || 0) + 1;
   S.boards[b.id] = b;
   return normTask({ id:rid(), board:b.id, col, title:p.title, impact:p.impact || 3, effort:p.effort || 3, tags:p.tags,
-    order:max + 1, num:b.seq, created:Date.now() });
+    due:p.due || '', order:max + 1, num:b.seq, created:Date.now() });
+}
+// adicionar de fora (atalho do iPhone, endereço com ?add=): cada linha vira uma tarefa
+function quickAdd(txt) {
+  const b = curBoard(); if (!b || !String(txt || '').trim()) return null;
+  const t = newTask(b, null, txt); if (!t) return null;
+  S.tasks[t.id] = t; return t;
 }
 function parseQuick(s) {
   const o = { tags:[] };
   s = String(s || '')
     .replace(/(^|\s)#([\p{L}\p{N}_-]+)/gu, (m, a, t) => { o.tags.push(t.toLowerCase()); return a; })
     .replace(/(^|\s)!([1-5])(?=\s|$)/g, (m, a, n) => { o.impact = +n; return a; })
-    .replace(/(^|\s)~([1-5])(?=\s|$)/g, (m, a, n) => { o.effort = +n; return a; });
+    .replace(/(^|\s)~([1-5])(?=\s|$)/g, (m, a, n) => { o.effort = +n; return a; })
+    .replace(/(^|\s)@(hoje|amanh[ãa])(?=\s|$)/giu, (m, a, w) => { o.due = dk(addDays(startOfDay(Date.now()), /^hoje$/i.test(w) ? 0 : 1)); return a; })
+    .replace(/(^|\s)\+(\p{L}[\p{L}\p{N}_-]*)/gu, (m, a, w) => { const b = boardsSorted().find(x => fold(x.name).replace(/\s/g, '').startsWith(fold(w))); if (!b) return m; o.board = b.id; return a; });
   o.title = s.replace(/\s+/g, ' ').trim();
   return o;
 }
@@ -472,7 +529,8 @@ function reward(gained, lvBefore, at, undo) {
   burst(at, '+' + gained + ' XP');
   const lv = stats().level;
   if (lv > lvBefore) toast(`Nível ${lv}! Agora você é ${lvlName(lv)}`, undo);
-  else toast(`Concluída · +${gained} XP`, undo);
+  else toast(`Concluída · +${gained} XP${REPMSG ? ' · ' + REPMSG : ''}`, undo);
+  REPMSG = '';
 }
 
 /* ================= domínio: hábitos ================= */
@@ -594,6 +652,7 @@ function stats() {
   const weeks = {};
   const W = k => weeks[k] || (weeks[k] = { tasks:[], hxp:0, gxp:0, hdays:new Set(), perfect:0 });
   for (const g of Object.values(S.goals)) if (g.doneAt && g.xp) W(weekStart(g.doneAt)).gxp += g.xp;
+  for (const k of Object.keys(S.profile.revs || {})) W(weekStart(parseDk(k).getTime())).rxp = REVIEW_XP;
   for (const t of done) W(weekStart(t.doneAt)).tasks.push(t);
   // hábitos: XP por dia cumprido e dias perfeitos
   const dayDone = {}; // key -> {sched, done}
@@ -611,7 +670,7 @@ function stats() {
   for (const [k, w] of Object.entries(weeks)) {
     w.qs = quests(w.tasks, [...w.hdays], w.perfect);
     w.bonus = w.qs.filter(q => q.ok).reduce((s, q) => s + q.xp, 0);
-    w.xp = w.tasks.reduce((s, t) => s + (t.xp || 0), 0) + w.hxp + (w.gxp || 0) + w.bonus;
+    w.xp = w.tasks.reduce((s, t) => s + (t.xp || 0), 0) + w.hxp + (w.gxp || 0) + (w.rxp || 0) + w.bonus;
     total += w.xp;
     if (w.xp >= S.profile.goal) weeksHit++;
   }
@@ -742,7 +801,7 @@ function draw() {
   const v = S.ui.view;
   view.className = v === 'quadro' && b ? 'board' : '';
   view.innerHTML = !Object.keys(S.boards).length && !S.started ? vWelcome()
-    : v === 'lista' ? vList() : v === 'matriz' ? vMatrix() : v === 'semana' ? vWeek() : v === 'habitos' ? vHabits() : v === 'metas' ? vGoals() : vBoard();
+    : v === 'hoje' ? vToday() : v === 'lista' ? vList() : v === 'matriz' ? vMatrix() : v === 'semana' ? vWeek() : v === 'habitos' ? vHabits() : v === 'metas' ? vGoals() : vBoard();
   if ($('#cols') && scr.x != null) $('#cols').scrollLeft = scr.x;
   updDots();
   if ($('#tblw') && scr.tx) $('#tblw').scrollLeft = scr.tx;
@@ -767,7 +826,7 @@ function drawSide() {
 }
 function drawTop() {
   const v = S.ui.view, b = curBoard(), st = stats();
-  $('#bname').textContent = v === 'semana' ? 'Sua semana' : v === 'habitos' ? 'Hábitos' : v === 'metas' ? 'Metas' : (b?.name || 'Rumo');
+  $('#bname').textContent = v === 'hoje' ? 'Hoje' : v === 'semana' ? 'Sua semana' : v === 'habitos' ? 'Hábitos' : v === 'metas' ? 'Metas' : (b?.name || 'Rumo');
   document.querySelectorAll('#tabs button,#bnav button[data-v]').forEach(x => x.setAttribute('aria-current', x.dataset.v === v));
   $('#lvchip').innerHTML = `${ic('trophy')}Nv ${st.level}`;
   const showSort = v === 'quadro' || v === 'lista', n = sorts().length;
@@ -800,7 +859,7 @@ function cardHtml(t) {
     + fieldsOf(b).filter(f => f.card && t.f?.[f.id] != null && t.f[f.id] !== '').map(f => { const v = t.f[f.id];
         return f.type === 'scale' ? meter(v, 'mc', f.name) : f.type === 'check' ? `<span class="cfv">✓ ${esc(f.name)}</span>`
           : `<span class="cfv"><em>${esc(f.name)}</em> ${esc(f.type === 'date' ? fmtD(parseDk(v)) : f.type === 'url' ? v.replace(/^https?:\/\/(www\.)?/, '').slice(0, 24) : String(v))}</span>`; }).join('')
-    + (o.due && due ? `<span class="due${late ? ' late' : ''}">${fmtD(due)}</span>` : '') + (o.ck ? ck : '') + (o.xp && xp ? `<span class="xp">${xp}</span>` : '');
+    + (o.due && due ? `<span class="due${late ? ' late' : ''}">${fmtD(due)}${t.rep ? ' ↻' : ''}</span>` : t.rep ? '<span class="due">↻</span>' : '') + (o.ck ? ck : '') + (o.xp && xp ? `<span class="xp">${xp}</span>` : '');
   return `<article class="card${done ? ' done' : ''}" data-t="${esc(t.id)}" tabindex="0" aria-label="${esc(t.title)}">
     ${chips ? `<div class="chips">${chips}</div>` : ''}
     ${par ? `<div class="cpar">↳ ${esc(keyOf(par))} · ${esc(par.title)}</div>` : ''}
@@ -865,7 +924,7 @@ function vBoard() {
     const ts = colTasks(b, c);
     return `<div class="col" data-c="${esc(c.id)}">
       <div class="colh">${c.done ? sp('leaf', 1, 'done-mark') : ''}<b>${esc(c.name)}</b><span class="n">${ts.length}</span><button type="button" class="ib" data-act="colmenu" aria-label="Opções da coluna">${ic('more')}</button></div>
-      <div class="list" data-c="${esc(c.id)}">${ts.map(cardHtml).join('')}</div>
+      <div class="list" data-c="${esc(c.id)}">${ts.map(cardHtml).join('')}${c.done ? archBtn(t => t.board === b.id && t.col === c.id) : ''}</div>
       ${DR && DR.col === c.id ? draftHtml(b) : `<button type="button" class="addcard" data-act="newcard" data-c="${esc(c.id)}">+ Nova tarefa</button>`}
     </div>`;
   }).join('')}<button type="button" class="addcol" data-act="addcol">+ Nova coluna</button></div>
@@ -881,6 +940,11 @@ function colIdx() {
 function updDots() {
   const d = document.querySelectorAll('.cdots i'); if (!d.length) return;
   const i = Math.min(colIdx(), d.length - 1); d.forEach((x, k) => x.classList.toggle('on', k === i));
+}
+function archBtn(where) {
+  if (S.ui.q.trim()) return '';
+  const n = Object.values(S.tasks).filter(t => where(t) && archived(t) && filters().every(r => passF(t, r))).length;
+  return n ? `<button type="button" class="archbtn" data-act="arch">${S.ui.arch ? 'Esconder as antigas' : `Ver ${n} concluída${n > 1 ? 's' : ''} há mais de ${archDays()} dias`}</button>` : '';
 }
 function listTasks() {
   let l = Object.values(S.tasks).filter(t => (S.ui.all || t.board === S.ui.board) && matches(t));
@@ -924,7 +988,7 @@ function vList() {
   return `<div class="panel">
     <div class="lhead"><h2>Lista${S.ui.all ? ' de todos os quadros' : ''}</h2><button type="button" class="ghostbtn mnew" data-act="newtask">+ Nova tarefa</button>
       <label class="toggle"><input type="checkbox" id="opt-all" ${S.ui.all ? 'checked' : ''}> Todos os quadros</label>
-      <label class="toggle"><input type="checkbox" id="opt-hide" ${S.ui.hideDone ? 'checked' : ''}> Ocultar concluídas</label></div>
+      <label class="toggle"><input type="checkbox" id="opt-hide" ${S.ui.hideDone ? 'checked' : ''}> Ocultar concluídas</label>${S.ui.hideDone ? '' : archBtn(t => S.ui.all || t.board === S.ui.board)}</div>
     <div class="tblw" id="tblw"><table class="tbl">
       <thead><tr>${cols.map(([k, n]) => `<th class="c-${esc(k.replace(':', '_'))}"><button type="button" class="th" data-lc="${esc(k)}" aria-haspopup="menu">${esc(n)}${arrow(k)}</button></th>`).join('')}
         <th class="c-plus"><button type="button" class="th" data-lc="+" aria-label="Mostrar colunas ou criar campo" title="Colunas e campos">+</button></th></tr></thead>
@@ -1009,6 +1073,7 @@ function vWeek() {
         <div class="streak">${sp('sun', 3)}<div><b>${st.streak}</b><small>dia${st.streak === 1 ? '' : 's'} seguido${st.streak === 1 ? '' : 's'} · recorde ${st.best}</small></div></div></div>
     </section>
     ${(() => { const l = goalsOf('ano', thisYear()); if (!l.length) return ''; const d = l.filter(g => g.st === 'feita').length; return `<button type="button" class="wmeta" data-gogo="metas"><b>Metas de ${thisYear()}</b>${sbar(d, l.length)}<small>${d} de ${l.length} feitas · ver metas ›</small></button>`; })()}
+    ${reviewCard(true)}
     <section class="days"><h2>XP por dia<small>meta diária ≈ ${Math.round(goal / 5)} XP</small></h2>
       <div class="dbars">${st.daysXp.map((x, i) => `<div class="dbar${i === today ? ' today' : ''}"><span class="v">${x || ''}</span><div class="b" style="height:${Math.max(4, x / mx * 100)}%"><i style="height:${x ? 100 : 0}%"></i></div><small>${DSEM[i]}</small></div>`).join('')}</div></section>
     <section class="balance"><h2>Equilíbrio da semana</h2>
@@ -1025,6 +1090,16 @@ function vWeek() {
       <div class="bgrid">${badges(st).map(([n, d, on, icn]) => `<div class="badge${on ? ' on' : ''}"><span class="md">${sp(on ? icn : 'seed', 3)}</span><b>${n}</b><small>${d}</small></div>`).join('')}</div></section>
   </div>`;
 }
+function habCard(h, sel) {
+  const key = dk(sel);
+  const per = periodic(h), v = per ? pval(h, sel) : hval(h, key), tg = h.target || 1, done = v >= tg, pct = Math.min(100, v / tg * 100), s = hStreak(h);
+  const when = hfreq(h) === 'semana' ? ' nesta semana' : hfreq(h) === 'mes' ? ' em ' + new Date(sel).toLocaleDateString('pt-BR', { month:'long' }) : '';
+  return `<div class="hab${done ? ' ok' : ''}" style="--hc:${esc(h.color)}"><i class="fill" style="width:${pct}%"></i>
+  <span class="hic">${sp(h.icon || 'leaf', 2)}</span><button type="button" class="hmain" data-hedit="${esc(h.id)}"><b>${esc(h.name)}</b><small>${tg > 1 ? `${v}/${tg}${h.unit ? ' ' + esc(h.unit) : ''}${when}` : (done ? 'Feito' : 'A fazer') + when}</small></button>
+  <span class="hst">${s ? sp('sun', 1) + streakTxt(h, s) : ''}</span>
+  ${tg > 1 && v > 0 && !done ? `<button type="button" class="hbtn mn" data-hinc="${esc(h.id)}" data-k="${key}" data-d="-1" aria-label="Diminuir">${ic('minus')}</button>` : ''}
+  <button type="button" class="hbtn" data-hinc="${esc(h.id)}" data-k="${key}" data-d="${done ? (tg > 1 ? -(h.step || 1) : -1) : (h.step || 1)}" aria-label="${done ? 'Desfazer' : 'Marcar'}">${ic(done ? 'check' : 'plus')}</button></div>`;
+}
 function vHabits() {
   const hs = habitsSorted(), today = startOfDay(Date.now());
   const sel = S.ui.hday && S.ui.hday <= dk(today) ? parseDk(S.ui.hday).getTime() : today;
@@ -1034,15 +1109,7 @@ function vHabits() {
     return `<button type="button" class="hd${d === sel ? ' sel' : ''}" data-hday="${dk(d)}" ${fut ? 'disabled' : ''}><small>${DSEM[i]}</small>${ring(p ?? 0, new Date(d).getDate(), 34)}</button>`;
   }).join('');
   const todays = hs.filter(h => sched(h, sel));
-  const card = h => {
-    const per = periodic(h), v = per ? pval(h, sel) : hval(h, key), tg = h.target || 1, done = v >= tg, pct = Math.min(100, v / tg * 100), s = hStreak(h);
-    const when = hfreq(h) === 'semana' ? ' nesta semana' : hfreq(h) === 'mes' ? ' em ' + new Date(sel).toLocaleDateString('pt-BR', { month:'long' }) : '';
-    return `<div class="hab${done ? ' ok' : ''}" style="--hc:${esc(h.color)}"><i class="fill" style="width:${pct}%"></i>
-      <span class="hic">${sp(h.icon || 'leaf', 2)}</span><button type="button" class="hmain" data-hedit="${esc(h.id)}"><b>${esc(h.name)}</b><small>${tg > 1 ? `${v}/${tg}${h.unit ? ' ' + esc(h.unit) : ''}${when}` : (done ? 'Feito' : 'A fazer') + when}</small></button>
-      <span class="hst">${s ? sp('sun', 1) + streakTxt(h, s) : ''}</span>
-      ${tg > 1 && v > 0 && !done ? `<button type="button" class="hbtn mn" data-hinc="${esc(h.id)}" data-d="-1" aria-label="Diminuir">${ic('minus')}</button>` : ''}
-      <button type="button" class="hbtn" data-hinc="${esc(h.id)}" data-d="${done ? (tg > 1 ? -(h.step || 1) : -1) : (h.step || 1)}" aria-label="${done ? 'Desfazer' : 'Marcar'}">${ic(done ? 'check' : 'plus')}</button></div>`;
-  };
+  const card = h => habCard(h, sel);
   const cards = todays.map(card).join('');
   // de semana e mês: aparecem em todo dia do período, numa lista própria
   const live = h => dk(pRange(h, sel)[1]) >= dk(h.created || 0);
@@ -1091,6 +1158,142 @@ function vHabits() {
     </section>
   </div>`;
   /* SUG é lido no clique via a mesma lista */
+}
+
+/* ================= Hoje: o que importa no dia ================= */
+function vToday() {
+  const now = Date.now(), today = startOfDay(now), tk = dk(today), st = stats();
+  const open = Object.values(S.tasks).filter(t => !isDone(t));
+  const late = open.filter(t => t.due && t.due < tk).sort((a, b) => a.due.localeCompare(b.due));
+  const due = open.filter(t => t.due === tk).sort(CMP.valor);
+  const seen = new Set([...late, ...due].map(t => t.id));
+  const focus = open.filter(t => t.focus && !seen.has(t.id)).sort(CMP.valor);
+  const doneToday = Object.values(S.tasks).filter(t => t.doneAt && t.doneAt >= today).sort((a, b) => b.doneAt - a.doneAt);
+  const hs = habitsSorted(), live = h => dk(pRange(h, today)[1]) >= dk(h.created || 0);
+  const hDay = hs.filter(h => sched(h, today)), hPer = hs.filter(h => periodic(h) && live(h));
+  const hLeft = hDay.filter(h => !hdone(h, tk)).length + hPer.filter(h => !pdone(h, today)).length;
+  const days = Math.round((today - parseDk(tk).getTime()) / 864e5);
+  const dueTxt = t => { if (t.due === tk) return 'hoje'; const n = Math.round((today - parseDk(t.due).getTime()) / 864e5) + days; return n === 1 ? 'venceu ontem' : `atrasada há ${n} dias`; };
+  const row = t => `<div class="fitem"><button type="button" class="chk" data-fdone="${esc(t.id)}" aria-label="Concluir ${esc(t.title)}">${ic('check')}</button><button type="button" class="t" data-t="${esc(t.id)}">${esc(t.title)}<br><span class="b">${esc(S.boards[t.board]?.name || '')}${t.due ? ` · <em class="${t.due < tk ? 'late' : 'now'}">${dueTxt(t)}</em>` : ''}${t.rep ? ' · ↻' : ''}${t.focus ? ' · foco' : ''}</span></button></div>`;
+  const h = new Date(now).getHours(), hi = h < 5 ? 'Boa noite' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+  const nTasks = late.length + due.length;
+  const xpToday = st.daysXp[wd(now)] || 0;
+  return `<div class="wk td">
+    <section class="tdh"><div><h2>${hi}!</h2><small>${(d => d[0].toUpperCase() + d.slice(1))(new Date(now).toLocaleDateString('pt-BR', { weekday:'long', day:'numeric', month:'long' }))}</small></div>
+      <div class="tdn"><span><b>${nTasks}</b><small>para hoje</small></span><span><b>${hLeft}</b><small>hábito${hLeft === 1 ? '' : 's'} faltando</small></span><span><b>${doneToday.length}</b><small>feita${doneToday.length === 1 ? '' : 's'} hoje</small></span><span><b>+${xpToday}</b><small>XP hoje</small></span></div></section>
+    ${reviewCard(false)}
+    <section class="tdl"><h2>${sp('sun', 2)}Para hoje<small>${late.length ? `${late.length} atrasada${late.length > 1 ? 's' : ''}` : ''}</small></h2>
+      ${[...late, ...due].map(row).join('') || '<p class="hnone">Nada com prazo para hoje. 🌱</p>'}
+      <form class="tdadd" id="td-add" autocomplete="off"><input id="td-in" class="in" placeholder="+ Adicionar para hoje" enterkeyhint="done" aria-label="Nova tarefa para hoje"></form>
+      ${focus.length ? `<h3 class="tdsub">${sp('flower', 1)} Foco da semana</h3>${focus.map(row).join('')}` : ''}
+    </section>
+    <section class="tdhab"><h2>${sp('sprout', 2)}Hábitos<small>${hLeft ? `faltam ${hLeft}` : hs.length ? 'tudo feito!' : ''}</small></h2>
+      ${hDay.length || hPer.length ? `<div class="habs">${hDay.map(x => habCard(x, today)).join('')}${hPer.filter(x => !pdone(x, today)).map(x => habCard(x, today)).join('')}</div>` : `<p class="hnone">Nenhum hábito ainda. <button type="button" class="linkbtn" data-gogo="habitos">Criar hábitos →</button></p>`}
+    </section>
+    ${doneToday.length ? `<section class="tddone"><h2>Feitas hoje<small>${doneToday.length}</small></h2>${doneToday.slice(0, 8).map(t => `<div class="fitem isdone"><button type="button" class="chk" data-fdone="${esc(t.id)}" aria-label="Reabrir" style="background:var(--ok);border:2px solid var(--ok);color:#fff">${ic('check')}</button><button type="button" class="t" data-t="${esc(t.id)}">${esc(t.title)}</button></div>`).join('')}</section>` : ''}
+    <p class="tdfoot"><button type="button" class="linkbtn" data-act="ics">${ic('cal')} Mandar prazos para o Calendário</button></p>
+  </div>`;
+}
+
+/* ================= revisão da semana (domingo) ================= */
+const REVIEW_XP = 30;
+let RV = null;
+const revKey = () => dk(weekStart(Date.now()));
+function reviewCard(always) {
+  const done = !!(S.profile.revs || {})[revKey()], d = wd(Date.now());
+  if (!always && (done || d < 4)) return '';
+  return `<button type="button" class="wmeta wrev${done ? ' ok' : ''}" data-act="review">${sp(done ? 'flower' : 'sprout', 2)}<b>Revisão da semana</b><small>${done ? 'feita ✓ · pode refazer quando quiser' : `uns 5 minutos · +${REVIEW_XP} XP`} ›</small></button>`;
+}
+function openReview() { RV = { step:0 }; drawReview(); }
+function drawReview() {
+  if (!RV) return;
+  const st = stats(), w = st.week, ws = st.ws, today = startOfDay(Date.now()), tk = dk(today);
+  const done = Object.values(S.tasks).filter(t => t.doneAt && t.doneAt >= ws).sort((a, b) => b.doneAt - a.doneAt);
+  let body = '';
+  if (RV.step === 0) {
+    let sc = 0, dn = 0;
+    for (let d = ws; d <= today; d = addDays(d, 1)) for (const h of habitsSorted()) if (sched(h, d)) { sc++; if (hdone(h, dk(d))) dn++; }
+    const goalsDone = Object.values(S.goals).filter(g => g.doneAt && g.doneAt >= ws);
+    body = `<p class="rvq">O que você fez nesta semana?</p>
+      <div class="tdn rvn"><span><b>${done.length}</b><small>tarefa${done.length === 1 ? '' : 's'}</small></span><span><b>${w.xp}</b><small>de ${S.profile.goal} XP</small></span><span><b>${sc ? Math.round(dn / sc * 100) : 0}%</b><small>dos hábitos</small></span>${goalsDone.length ? `<span><b>${goalsDone.length}</b><small>meta${goalsDone.length > 1 ? 's' : ''}</small></span>` : ''}</div>
+      ${done.length ? `<ul class="rvl">${done.slice(0, 10).map(t => `<li>✓ ${esc(t.title)} <small>${esc(S.boards[t.board]?.name || '')}</small></li>`).join('')}${done.length > 10 ? `<li class="more">e mais ${done.length - 10}</li>` : ''}</ul>` : '<p class="hint">Nenhuma tarefa concluída ainda. Tudo bem: a revisão serve justamente para recomeçar.</p>'}
+      ${goalsDone.map(g => `<p class="hint">🏆 Meta feita: <b>${esc(g.title)}</b></p>`).join('')}`;
+  } else if (RV.step === 1) {
+    const behind = Object.values(S.tasks).filter(t => !isDone(t) && ((t.due && t.due < tk) || t.focus)).sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
+    body = `<p class="rvq">O que ficou para trás? Para cada uma: adie, tire do foco ou marque como feita.</p>
+      ${behind.map(t => `<div class="rvr"><button type="button" class="t" data-t="${esc(t.id)}"><b>${esc(t.title)}</b><small>${esc(S.boards[t.board]?.name || '')}${t.due && t.due < tk ? ` · prazo ${fmtD(parseDk(t.due))}` : ''}${t.focus ? ' · no foco' : ''}</small></button>
+        <span class="rvb"><button type="button" class="btn" data-rvp="${esc(t.id)}">Adiar 1 semana</button>${t.focus ? `<button type="button" class="btn" data-rvf="${esc(t.id)}">Tirar do foco</button>` : ''}<button type="button" class="btn ok" data-rvd="${esc(t.id)}">${ic('check')} Feita</button></span></div>`).join('') || '<p class="hnone">Nada atrasado e nenhum foco pendente. Muito bem! 🌱</p>'}`;
+  } else {
+    const focus = Object.values(S.tasks).filter(t => t.focus && !isDone(t));
+    const sugg = Object.values(S.tasks).filter(t => !isDone(t) && !t.focus && !archived(t)).sort(CMP.valor).slice(0, 6);
+    body = `<p class="rvq">Escolha até 5 tarefas para focar na próxima semana. Elas valem +5 XP cada.</p>
+      <h3 class="tdsub">No foco <small>${focus.length}/5</small></h3>
+      ${focus.map(t => `<div class="rvr"><span class="t"><b>${esc(t.title)}</b><small>${esc(S.boards[t.board]?.name || '')}</small></span><span class="rvb"><button type="button" class="btn" data-rvf="${esc(t.id)}">Tirar</button></span></div>`).join('') || '<p class="hint">Nenhuma ainda.</p>'}
+      ${sugg.length ? `<h3 class="tdsub">Sugestões por impacto e esforço</h3>${sugg.map(t => `<div class="rvr"><span class="t"><b>${esc(t.title)}</b><small>${esc(S.boards[t.board]?.name || '')} · I${t.impact} E${t.effort}</small></span><span class="rvb"><button type="button" class="btn" data-rvadd="${esc(t.id)}" ${focus.length >= 5 ? 'disabled' : ''}>+ Foco</button></span></div>`).join('')}` : ''}`;
+  }
+  const already = !!(S.profile.revs || {})[revKey()];
+  openSheet(`<div class="rv"><div class="dh"><h2>Revisão da semana</h2><button type="button" class="ib x" data-close aria-label="Fechar">${ic('x')}</button></div>
+    <div class="rvsteps">${['O que fez', 'Para trás', 'Próximo foco'].map((n, i) => `<span class="${i === RV.step ? 'on' : i < RV.step ? 'ok' : ''}">${n}</span>`).join('')}</div>
+    ${body}
+    <div class="foot">${RV.step ? '<button type="button" class="btn" data-rv="-1">Voltar</button>' : ''}<span class="sp"></span><button type="button" class="primary" data-rv="1">${RV.step < 2 ? 'Próximo' : already ? 'Concluir' : `Concluir · +${REVIEW_XP} XP`}</button></div></div>`, () => { RV = null; });
+}
+function reviewClick(el) {
+  const mv = el.closest('[data-rv]');
+  if (mv) {
+    const d = +mv.dataset.rv;
+    if (d > 0 && RV.step === 2) {
+      const k = revKey(), had = !!(S.profile.revs || {})[k], lv = stats().level;
+      S.profile.revs = { ...(S.profile.revs || {}), [k]:Date.now() };
+      RV = null; closeSheet(); save(); render();
+      if (!had) reward(REVIEW_XP, lv, null, () => { const r = { ...S.profile.revs }; delete r[k]; S.profile.revs = r; save(); render(); });
+      else toast('Revisão atualizada');
+      return true;
+    }
+    RV.step = Math.max(0, Math.min(2, RV.step + d)); drawReview(); return true;
+  }
+  const p = el.closest('[data-rvp]'); if (p) { const t = clone(S.tasks[p.dataset.rvp]); t.due = dk(addDays(startOfDay(Date.now()), 7)); putTask(t); drawReview(); return true; }
+  const f = el.closest('[data-rvf]'); if (f) { const t = clone(S.tasks[f.dataset.rvf]); t.focus = false; putTask(t); drawReview(); return true; }
+  const a = el.closest('[data-rvadd]'); if (a) { const t = clone(S.tasks[a.dataset.rvadd]); t.focus = true; putTask(t); drawReview(); return true; }
+  const dn = el.closest('[data-rvd]'); if (dn) { const r = dn.getBoundingClientRect(); toggleDone(dn.dataset.rvd, { x:r.left + r.width / 2, y:r.top }); drawReview(); return true; }
+  const o = el.closest('.rv [data-t]'); if (o) { RV = null; closeSheet(); openTask(o.dataset.t); return true; }
+  return false;
+}
+
+/* ================= prazos para o Calendário (.ics) ================= */
+function icsExport() {
+  const ts = Object.values(S.tasks).filter(t => t.due && !isDone(t)).sort((a, b) => a.due.localeCompare(b.due));
+  if (!ts.length) return toast('Nenhuma tarefa aberta com prazo');
+  const e = x => String(x).replace(/[\\;,]/g, m => '\\' + m).replace(/\r?\n/g, '\\n');
+  const now = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Rumo//PT-BR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Rumo'];
+  for (const t of ts) {
+    const d0 = t.due.replace(/-/g, ''), d1 = dk(addDays(parseDk(t.due).getTime(), 1)).replace(/-/g, '');
+    L.push('BEGIN:VEVENT', `UID:${t.id}@rumo`, `DTSTAMP:${now}`, `DTSTART;VALUE=DATE:${d0}`, `DTEND;VALUE=DATE:${d1}`, `SUMMARY:${e(t.title)}`,
+      `DESCRIPTION:${e(keyOf(t) + ' · ' + (S.boards[t.board]?.name || '') + (t.rep ? ' · ' + REP[t.rep] : ''))}`, 'TRANSP:TRANSPARENT',
+      'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${e(t.title)}`, 'TRIGGER;RELATED=START:PT9H', 'END:VALARM', 'END:VEVENT');
+  }
+  L.push('END:VCALENDAR');
+  const blob = new Blob([L.join('\r\n')], { type:'text/calendar;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `rumo-prazos-${dk(Date.now())}.ics`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast(`${ts.length} prazo${ts.length > 1 ? 's' : ''} no arquivo. Abra-o para adicionar ao Calendário`);
+}
+
+/* ================= adicionar pelo iPhone (app Atalhos) ================= */
+function quickBox() {
+  const url = location.origin + location.pathname + '?add=';
+  const cp = (v, label) => `<button type="button" class="btn qacp" id="qa-copy" data-v="${esc(v)}">${label}</button>`;
+  return `<details class="fld qa"><summary><span>Adicionar pelo iPhone (Atalhos)</span></summary>
+    <p class="hint">Crie um atalho no app <b>Atalhos</b> e coloque no botão de ação ou fale "E aí Siri, [nome do atalho]". Na frase, dá para usar #tag, !impacto, ~esforço, @hoje, @amanha e +vida ou +trabalho para escolher o quadro.</p>
+    <p class="hint"><b>Jeito simples</b> (abre o Safari por um instante):</p>
+    <ol class="hint qal"><li>Ação <b>Pedir Entrada</b> (Texto).</li><li>Ação <b>Codificar URL</b> com a entrada.</li><li>Ação <b>Abrir URLs</b> com: <code>${esc(url)}</code> + o texto codificado. ${cp(url, 'Copiar endereço')}</li></ol>
+    <p class="hint">O Safari guarda os dados separado do app instalado. Para a tarefa chegar aqui, ligue a sincronização no Safari também (mesmo token).</p>
+    ${SY.cfg.gist ? `<p class="hint"><b>Jeito sem abrir nada</b> (usa a sincronização):</p>
+    <ol class="hint qal"><li>Ação <b>Pedir Entrada</b> (Texto).</li>
+      <li>Ação <b>Obter Conteúdo do URL</b>: endereço <code>https://api.github.com/gists/${esc(SY.cfg.gist)}</code> ${cp('https://api.github.com/gists/' + SY.cfg.gist, 'Copiar')}, método <b>PATCH</b>, cabeçalho <code>Authorization</code> = <code>Bearer</code> + espaço + o seu token.</li>
+      <li>Corpo <b>JSON</b>: campo <code>files</code> (Dicionário) → dentro, um campo com nome <code>entrada-</code> + <b>Data Atual</b> (formato personalizado aaaaMMddHHmmss) + <code>.txt</code> (Dicionário) → dentro dele, <code>content</code> = <b>Entrada Fornecida</b>.</li></ol>
+    <p class="hint">A tarefa entra no Rumo na próxima vez que ele sincronizar (ao abrir o app).</p>` : '<p class="hint">Com a sincronização ligada, aparece aqui também um jeito que não abre nada.</p>'}
+  </details>`;
 }
 /* jardim da semana: cresce de semente a flor conforme XP / meta */
 const STAGES = ['Semente plantada', 'Broto', 'Muda', 'Botão', 'Em flor', 'Colheita!'];
@@ -1177,6 +1380,7 @@ function drawProps() {
     prow('▮', 'Impacto', scaleHtml('impact', t.impact, IMP)),
     prow('▮', 'Esforço', scaleHtml('effort', t.effort, EFF)),
     prow('◷', 'Prazo', `<input id="ed-due" type="date" class="pin" value="${esc(t.due)}">`),
+    prow('↻', 'Repetir', `<select id="ed-rep" class="pin"><option value="">Não repete</option>${Object.entries(REP).map(([k, n]) => `<option value="${k}" ${t.rep === k ? 'selected' : ''}>${n}</option>`).join('')}</select>`),
     prow('◈', 'Tags', `${t.tags.map((g, i) => `<span class="chip tchip" style="background:${tagColor(g)}">${esc(g)}<button type="button" data-tagrm="${i}" aria-label="Tirar a tag ${esc(g)}">×</button></span>`).join('')}<input id="ed-tagin" class="pin" list="dl-tags" placeholder="${t.tags.length ? '+ tag' : 'Vazio'}" style="flex:1 1 70px;min-width:70px;max-width:180px"><datalist id="dl-tags">${allTags.filter(g => !t.tags.includes(g)).map(g => `<option value="${esc(g)}">`).join('')}</datalist>`),
     ...(kidsOf(t).length || E.isNew ? [] : [prow('↑', 'Tarefa principal', parentOf(t)
       ? `<button type="button" class="plink" data-subopen="${esc(t.parent)}"><span class="key">${esc(keyOf(parentOf(t)))}</span> ${esc(parentOf(t).title)}</button><button type="button" class="ib sm" id="ed-unpar" aria-label="Tirar da tarefa principal" title="Tirar da tarefa principal">${ic('x')}</button>`
@@ -1268,7 +1472,7 @@ function flushTask() {
   if (!E || E.isNew) return;
   clearTimeout(E.timer);
   const t = E.t; t.title = t.title.trim() || S.tasks[t.id]?.title || 'Sem título';
-  if (JSON.stringify(t) !== JSON.stringify(S.tasks[t.id])) putTask(clone(t));
+  if (JSON.stringify(t) !== JSON.stringify(S.tasks[t.id])) { putTask(clone(t)); if (S.tasks[t.id]?.repNext) t.repNext = S.tasks[t.id].repNext; else delete t.repNext; if (REPMSG) { toast('Repete: ' + REPMSG); REPMSG = ''; } }
 }
 function createFromEditor() {
   const t = E.t; t.title = t.title.trim();
@@ -1364,13 +1568,18 @@ function openSettings() {
     <div class="fld"><span>Cartões</span>${segT('st-dense', ['false', 'true'], String(!!p.dense), ['Confortáveis', 'Compactos'])}</div>
     <div class="fld"><span>O que aparece nos cartões</span>${cardFieldsHtml()}</div>
     <label class="fld"><span>Meta de XP por semana</span><input id="st-goal" class="in" type="number" min="50" step="10" inputmode="numeric" value="${p.goal}" style="max-width:200px"></label>
+    <div class="fld"><span>Concluídas antigas</span>${segT('st-arch', ['7', '14', '30', '0'], String(archDays()), ['7 dias', '14 dias', '30 dias', 'Nunca'])}
+      <p class="hint" style="margin:6px 0 0">Depois desse tempo, a tarefa concluída sai do quadro e da lista. Ela continua na busca e no seu XP.</p></div>
     ${syncBox()}
+    ${quickBox()}
+    <div class="fld"><span>Calendário do iPhone</span><p class="hint" style="margin:0 0 6px">Baixa um arquivo com as tarefas abertas que têm prazo, com aviso às 9h do dia. Abra o arquivo e toque em <b>Adicionar todos</b>. Ele não se atualiza sozinho: quando mudar os prazos, baixe de novo.</p>
+      <button type="button" class="btn" style="width:auto;border-width:1px" id="st-ics">${ic('cal')} Baixar prazos (.ics)</button></div>
     ${trelloBox()}
     <div class="fld"><span>Backup</span><p class="hint" style="margin:0 0 6px">${SY.cfg.token ? 'Além da sincronização, vale' : 'Seus dados ficam só neste aparelho. Vale'} baixar um backup de vez em quando.</p>
       <div class="sw"><button type="button" class="btn" style="width:auto;border-width:1px" id="st-exp">Baixar backup</button><button type="button" class="btn" style="width:auto;border-width:1px" id="st-copy">Copiar backup</button><label class="btn" style="display:inline-flex;align-items:center;cursor:pointer">Restaurar arquivo<input type="file" id="st-file" accept="application/json,.json" hidden></label></div>
       <textarea id="st-paste" class="in" rows="3" placeholder="…ou cole aqui o texto de um backup e toque em Restaurar texto" style="margin-top:8px"></textarea>
       <div><button type="button" class="btn" id="st-imp" style="margin-top:8px">Restaurar texto</button></div></div>
-    <p class="hint" style="margin-top:12px">Dica de digitação rápida: “Comprar presente #casa !4 ~2” cria a tarefa com tag casa, impacto 4 e esforço 2.</p>
+    <p class="hint" style="margin-top:12px">Dica de digitação rápida: “Comprar presente #casa !4 ~2 @amanha +vida” cria a tarefa no quadro Vida, com tag casa, impacto 4, esforço 2 e prazo amanhã.</p>
   </div>`);
 }
 /* ---- importar do Trello (arquivo JSON exportado pelo próprio Trello) ---- */
@@ -1494,6 +1703,38 @@ function setGoalSt(id, st) {
   putGoal(g);
   return { gained, lv, undo:() => putGoal(before) };
 }
+// metas com número: começo, agora e alvo (aceita 45k, 45 mil, 45.000, 1,5)
+function parseNum(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  let s = String(v ?? '').trim().toLowerCase().replace(/^r\$\s*/, ''); if (!s) return null;
+  let m = 1; const mm = s.match(/\s*(k|mil|mi|milh[õo]es|milh[ãa]o|m)$/u);
+  if (mm) { m = mm[1] === 'k' || mm[1] === 'mil' ? 1e3 : 1e6; s = s.slice(0, mm.index); }
+  s = s.replace(/\s/g, '');
+  if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '');
+  const n = parseFloat(s.replace(',', '.')); return isFinite(n) ? n * m : null;
+}
+const isMoney = u => /^(r\$|reais|real)$/i.test(String(u || '').trim());
+function fmtN(n, unit) {
+  const s = new Intl.NumberFormat('pt-BR', { notation:Math.abs(n) >= 10000 ? 'compact' : 'standard', maximumFractionDigits:1 }).format(n);
+  return isMoney(unit) ? 'R$ ' + s : s + (unit ? ' ' + unit : '');
+}
+function gProg(g) {
+  if (g.tgt == null) return null;
+  const ini = g.ini || 0, cur = g.cur ?? ini, span = g.tgt - ini;
+  const pct = span ? Math.max(0, Math.min(1, (cur - ini) / span)) : cur === g.tgt ? 1 : 0;
+  let pace = '', ok = true;
+  if (g.h === 'ano' && g.y === thisYear() && pct < 1 && g.st !== 'feita') {
+    const y0 = new Date(g.y, 0, 1).getTime(), f = (Date.now() - y0) / (new Date(g.y + 1, 0, 1).getTime() - y0);
+    ok = pct >= f - .04; pace = ok ? 'no ritmo' : 'atrás do ritmo: o esperado hoje era ' + fmtN(ini + span * f, g.unit);
+  }
+  return { pct, txt:fmtN(cur, g.unit) + ' de ' + fmtN(g.tgt, g.unit), pace, ok };
+}
+// sugere o alvo a partir do título ("Ter 45k investidos" → 45 mil)
+function gSuggest(title) {
+  const m = String(title || '').match(/(\d[\d.,]*)\s*(k|mil|mi)?\b\s*([\p{L}$]+)?/u); if (!m) return null;
+  const n = parseNum(m[1] + (m[2] || '')); if (!n) return null;
+  return { n, unit:/invest|reais|guardad|poupad|junt|renda|ganh/i.test(title) ? 'R$' : (m[2] ? '' : (m[3] || '')) };
+}
 function goalRow(g) {
   const L = gLinks(g), par = g.parent && S.goals[g.parent];
   const open = L.tasks.filter(t => !isDone(t)).length;
@@ -1503,7 +1744,7 @@ function goalRow(g) {
     L.habits.length ? `${L.habits.length} hábito${L.habits.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
   const nx = { nao:'tentando', tentando:'feita', feita:'nao' }[g.st || 'nao'];
   return `<div class="gitem st-${g.st || 'nao'}"><button type="button" class="gst" data-gst="${esc(g.id)}" data-nx="${nx}" title="${GST[g.st || 'nao']} → ${GST[nx]}" aria-label="${GST[g.st || 'nao']}. Mudar para ${GST[nx]}">${g.st === 'feita' ? ic('check') : ''}</button>
-    <button type="button" class="gmain" data-gedit="${esc(g.id)}"><b>${esc(g.title)}</b>${meta ? `<small>${meta}</small>` : ''}</button>
+    <button type="button" class="gmain" data-gedit="${esc(g.id)}"><b>${esc(g.title)}</b>${meta ? `<small>${meta}</small>` : ''}${(() => { const p = gProg(g); return p ? `<span class="gpb${p.ok ? '' : ' late'}"><i style="width:${p.pct * 100}%"></i></span><small class="gpt">${esc(p.txt)} · ${Math.round(p.pct * 100)}%${p.pace ? ` · <em class="${p.ok ? 'ok' : 'late'}">${esc(p.pace)}</em>` : ''}</small>` : ''; })()}</button>
     ${gReview(g) ? `<button type="button" class="btn grv" data-grev="${esc(g.id)}" title="Ainda faz sentido? Marque como revista em ${thisYear()}">Revisar</button>` : ''}</div>`;
 }
 function vGoals() {
@@ -1575,6 +1816,13 @@ function drawGoalSheet(first) {
     ${g.h === 'ano' ? `<label class="fld"><span>Ano</span><input id="ge-y" class="in" type="number" inputmode="numeric" min="2000" max="2100" value="${g.y}"></label>` : ''}
     <div class="fld"><span>Prioridade</span>${segT('ge-p', [1, 2, 3, 4], g.prio || 4, GPRIO.slice(1))}</div>
     <div class="fld"><span>Status</span>${segT('ge-st', ['nao', 'tentando', 'feita'], g.st || 'nao', Object.values(GST))}</div>
+    ${(() => { const sg = gSuggest(g.title), num = v => v == null || v === '' ? '' : typeof v === 'number' ? v.toLocaleString('pt-BR') : esc(v);
+      return `<div class="fld"><span>Progresso em número (opcional)</span><div class="gnum">
+      <label><small>Começo</small><input id="ge-ini" class="in" inputmode="decimal" value="${num(g.ini)}" placeholder="0"></label>
+      <label><small>Agora</small><input id="ge-cur" class="in" inputmode="decimal" value="${num(g.cur)}" placeholder="0"></label>
+      <label><small>Alvo</small><input id="ge-tgt" class="in" inputmode="decimal" value="${num(g.tgt)}" placeholder="${sg ? sg.n.toLocaleString('pt-BR') : 'ex.: 12'}"></label>
+      <label><small>Unidade</small><input id="ge-unit" class="in" value="${esc(g.unit || '')}" placeholder="${sg?.unit ? esc(sg.unit) : 'R$, livros, km'}"></label></div>
+      <p class="hint">Aceita 45k, 45 mil ou 45.000. Com um alvo, a meta mostra a barra e diz se você está no ritmo do ano. Chegou no alvo, ela vira Feita.</p></div>`; })()}
     <label class="fld"><span>Tema</span><input id="ge-theme" class="in" list="ge-themes" value="${esc(g.theme)}" placeholder="Financeiro, Bem-estar, Carreira…"><datalist id="ge-themes">${themes.map(t => `<option value="${esc(t)}">`).join('')}</datalist></label>
     ${parents.length ? `<label class="fld"><span>Faz parte de</span><select id="ge-par" class="in"><option value="">Nenhuma</option>${['5', '10'].map(h => { const l = parents.filter(x => x.h === h); return l.length ? `<optgroup label="${GHN[h]}">${l.map(x => `<option value="${esc(x.id)}" ${x.id === g.parent ? 'selected' : ''}>${esc(x.title.slice(0, 70))}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>` : ''}
     <label class="fld"><span>Notas (por que importa, como medir)</span><textarea id="ge-notes" class="in grow" rows="2">${esc(g.notes || '')}</textarea></label>
@@ -1595,6 +1843,13 @@ function saveGoal() {
   }
   if (old && old.title !== g.title && g.h !== 'ano') g.rev = thisYear();
   if (g.h !== 'ano') delete g.y; else g.y = +g.y || thisYear();
+  for (const k of ['ini', 'cur', 'tgt']) { const v = parseNum(g[k]); if (v == null) delete g[k]; else g[k] = v; }
+  g.unit = String(g.unit || '').trim(); if (!g.unit) delete g.unit;
+  if (g.tgt == null) { delete g.ini; delete g.cur; }
+  else if (g.cur != null) { // número manda no status: chegou no alvo vira Feita; começou a andar vira Tentando
+    const ini = g.ini || 0, hit = g.tgt >= ini ? g.cur >= g.tgt : g.cur <= g.tgt;
+    if (hit) g.st = 'feita'; else if (g.cur !== ini && g.st === 'nao') g.st = 'tentando';
+  }
   if (g.st === 'feita' && !g.doneAt) { g.doneAt = Date.now(); g.xp = GOAL_XP[g.h] || 60; }
   if (g.st !== 'feita') { g.doneAt = null; g.xp = 0; }
   if (!g.parent) delete g.parent;
@@ -1774,7 +2029,7 @@ function newThing() {
   if (S.ui.view === 'habitos') return openHabit();
   if (S.ui.view === 'metas') return openGoal();
   const b = curBoard(); if (!b) return openBoard();
-  openTask(null, normTask({ id:rid(), board:b.id, col:b.cols.find(c => !c.done)?.id || b.cols[0].id, title:'', created:Date.now() }));
+  openTask(null, normTask({ id:rid(), board:b.id, col:b.cols.find(c => !c.done)?.id || b.cols[0].id, title:'', created:Date.now(), due:S.ui.view === 'hoje' ? dk(Date.now()) : '' }));
 }
 function starter() {
   const w = { id:rid(), name:'Trabalho', key:'TRB', bg:'lago', cols:mkCols(TPL.trabalho), seq:0, order:0 };
@@ -1930,6 +2185,9 @@ view.addEventListener('click', e => {
   if (act === 'colmenu') { const b = curBoard(); BE = { ...clone(b), isNew:false }; return drawBoardSheet('ce-' + el.closest('.col').dataset.c); }
   if (act === 'hnew') return openHabit();
   if (act === 'newtask') return newThing();
+  if (act === 'arch') { S.ui.arch = !S.ui.arch; return render(); }
+  if (act === 'review') return openReview();
+  if (act === 'ics') return icsExport();
   const tag = el.closest('[data-tag]'); if (tag) { const l = filters(); if (!l.some(r => r.f === 'tags' && r.v === tag.dataset.tag)) setFilters([...l, { f:'tags', op:'has', v:tag.dataset.tag }]); return; }
   if (act === 'chk') { const c = el.closest('[data-t]'); const r = el.getBoundingClientRect(); return toggleDone(c.dataset.t, { x:r.left + r.width / 2, y:r.top }); }
   const fd = el.closest('[data-fdone]'); if (fd) { const r = fd.getBoundingClientRect(); return toggleDone(fd.dataset.fdone, { x:r.left + 12, y:r.top }); }
@@ -1937,7 +2195,7 @@ view.addEventListener('click', e => {
   const hd = el.closest('[data-hday]'); if (hd) { S.ui.hday = hd.dataset.hday; return render(); }
   const hw = el.closest('[data-hweek]'); if (hw) { const base = S.ui.hday ? parseDk(S.ui.hday).getTime() : startOfDay(Date.now()); let n = addDays(base, +hw.dataset.hweek); if (n > startOfDay(Date.now())) n = startOfDay(Date.now()); S.ui.hday = dk(n); return render(); }
   const hi = el.closest('[data-hinc]'); if (hi) {
-    const key = S.ui.hday && S.ui.hday <= dk(Date.now()) ? S.ui.hday : dk(Date.now());
+    const key = hi.dataset.k && hi.dataset.k <= dk(Date.now()) ? hi.dataset.k : dk(Date.now());
     const r = hi.getBoundingClientRect();
     const res = bumpHabit(hi.dataset.hinc, key, +hi.dataset.d);
     if (res.gained) reward(res.gained, res.lv, { x:r.left + r.width / 2, y:r.top }, res.undo);
@@ -1962,6 +2220,7 @@ view.addEventListener('keydown', e => {
 view.addEventListener('input', e => { if (DR && e.target.id === 'dr-title') DR.title = e.target.value; });
 view.addEventListener('submit', e => {
   e.preventDefault();
+  if (e.target.id === 'td-add') { const inp = $('#td-in'), b = curBoard(); if (!b) return openBoard(); const t = newTask(b, null, inp.value); if (!t) return; if (!t.due) t.due = dk(Date.now()); inp.value = ''; putTask(t); toast('Adicionada para hoje em ' + S.boards[t.board].name); setTimeout(() => $('#td-in')?.focus(), 50); return; }
   const f = e.target.closest('.addf'); if (!f) return;
   const input = f.querySelector('input'), b = curBoard();
   const t = newTask(b, f.dataset.c, input.value);
@@ -1982,6 +2241,7 @@ const dlg = $('#sheet .dlg');
 $('#sheet').addEventListener('click', e => {
   const el = e.target;
   if (el.closest('[data-close]')) return closeSheet();
+  if (RV && reviewClick(el)) return;
   // trocar quadro
   const bb = el.closest('.bl [data-b]'); if (bb) { S.ui.board = bb.dataset.b; if (HOMEV.includes(S.ui.view)) S.ui.view = 'quadro'; closeSheet(); return go(S.ui.view); }
   const bv = el.closest('.bl [data-v]'); if (bv) { closeSheet(); return go(bv.dataset.v); }
@@ -2073,7 +2333,9 @@ $('#sheet').addEventListener('click', e => {
   }
   // ajustes
   if (el.closest('[data-cfld]')) return toggleCardField(el.closest('[data-cfld]'));
-  const st = el.closest('#st-mode button,#st-dense button,#st-acc button,#st-home button,#st-hmode button');
+  if (el.closest('#st-ics')) return icsExport();
+  if (el.closest('#qa-copy')) { navigator.clipboard?.writeText(el.closest('#qa-copy').dataset.v).then(() => toast('Copiado'), () => toast('Não foi possível copiar')); return; }
+  const st = el.closest('#st-mode button,#st-dense button,#st-acc button,#st-home button,#st-hmode button,#st-arch button');
   if (st) {
     const g = st.parentElement.id, v = st.dataset.v;
     if (g === 'st-mode') S.profile.mode = v;
@@ -2081,6 +2343,7 @@ $('#sheet').addEventListener('click', e => {
     if (g === 'st-acc') S.profile.acc = v;
     if (g === 'st-home') S.profile.homeBg = v;
     if (g === 'st-hmode') S.profile.homeMode = v;
+    if (g === 'st-arch') S.profile.arch = +v;
     st.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === st));
     save(); render(); return;
   }
@@ -2104,6 +2367,7 @@ dlg.addEventListener('input', e => {
     if (el.id === 'ge-theme') GE.theme = el.value.trim();
     if (el.id === 'ge-notes') GE.notes = el.value;
     if (el.id === 'ge-y') GE.y = +el.value || GE.y;
+    if (['ge-ini', 'ge-cur', 'ge-tgt', 'ge-unit'].includes(el.id)) GE[el.id.slice(3)] = el.value;
   }
   if (E) {
     if (el.classList.contains('grow')) grow(el);
@@ -2161,6 +2425,7 @@ dlg.addEventListener('change', e => {
     }
     if (el.id === 'ed-col') { if (E.isNew) E.t.col = el.value; else { const lv = stats().level; const g = moveTask(E.t, el.value); touchTask(true); if (g) reward(g, lv); } return; }
     if (el.id === 'ed-due') { E.t.due = el.value; return touchTask(true); }
+    if (el.id === 'ed-rep') { if (el.value) E.t.rep = el.value; else delete E.t.rep; return touchTask(true); }
     if (el.id === 'ed-par') { if (el.value) E.t.parent = el.value; else delete E.t.parent; drawProps(); drawSubs(); return touchTask(true); }
     if (el.id === 'ed-focus') { E.t.focus = el.checked; return touchTask(true); }
     if (el.dataset.ck != null) { E.t.checks[+el.dataset.ck].d = el.checked; return touchTask(true); }
@@ -2199,17 +2464,30 @@ dlg.addEventListener('submit', e => {
 });
 
 /* ================= início ================= */
-addEventListener('hashchange', () => { const v = location.hash.slice(1); if (['quadro','lista','matriz','habitos','metas','semana'].includes(v) && v !== S.ui.view) { S.ui.view = v; render(); } });
+addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.includes(v) && v !== S.ui.view) { S.ui.view = v; render(); } });
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', render);
 addEventListener('storage', e => { if (e.key === KEY) { load(); render(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); syncNow(); } else if (SY.dirty || saveT) { flushSave(); syncNow(); } }); // vira o dia / semana
 load();
-{ const h = location.hash.slice(1); if (['quadro','lista','matriz','habitos','metas','semana'].includes(h)) S.ui.view = h; }
+{ const h = location.hash.slice(1); if (VIEWS.includes(h)) S.ui.view = h;
+  // primeira abertura do dia: começa pela tela Hoje
+  else if (S.started && S.ui.day && S.ui.day !== dk(Date.now())) S.ui.view = 'hoje';
+  S.ui.day = dk(Date.now()); }
 $('#q').value = S.ui.q || ''; $('.search').classList.toggle('has', !!S.ui.q);
 /* regra de XP nova: recalcula uma vez o XP das tarefas já concluídas */
 if ((S.profile.xpv || 1) < XPV) {
   for (const t of Object.values(S.tasks)) if (t.doneAt && t.xp) t.xp = calcXp(t);
   S.profile.xpv = XPV; STC = null; save();
+}
+// ?add=texto: o atalho do iPhone abre este endereço e a tarefa entra (cada linha, uma tarefa)
+{
+  const u = new URL(location.href), a = u.searchParams.get('add');
+  if (a != null) {
+    u.searchParams.delete('add'); history.replaceState(null, '', u.pathname + u.search + u.hash);
+    const got = a.split(/\r?\n/).map(quickAdd).filter(Boolean);
+    if (got.length) { save(); setTimeout(() => toast(got.length > 1 ? `${got.length} tarefas adicionadas` : `Adicionada: ${got[0].title}${SY.cfg.token ? '' : '. A sincronização está desligada neste navegador'}`), 300); }
+    else if (!curBoard()) setTimeout(() => toast('Crie um quadro antes de adicionar tarefas'), 300);
+  }
 }
 draw();
 setSync(SY.cfg.token ? (SY.cfg.last ? 'Sincronizado às ' + hhmm(SY.cfg.last) : 'Sincronização ligada') : S.started ? 'Salvo neste aparelho' : '');
