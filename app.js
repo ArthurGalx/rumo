@@ -1381,7 +1381,7 @@ function drawProps() {
     prow('▮', 'Esforço', scaleHtml('effort', t.effort, EFF)),
     prow('◷', 'Prazo', `<input id="ed-due" type="date" class="pin" value="${esc(t.due)}">`),
     prow('↻', 'Repetir', `<select id="ed-rep" class="pin"><option value="">Não repete</option>${Object.entries(REP).map(([k, n]) => `<option value="${k}" ${t.rep === k ? 'selected' : ''}>${n}</option>`).join('')}</select>`),
-    prow('◈', 'Tags', `${t.tags.map((g, i) => `<span class="chip tchip" style="background:${tagColor(g)}">${esc(g)}<button type="button" data-tagrm="${i}" aria-label="Tirar a tag ${esc(g)}">×</button></span>`).join('')}<input id="ed-tagin" class="pin" list="dl-tags" placeholder="${t.tags.length ? '+ tag' : 'Vazio'}" style="flex:1 1 70px;min-width:70px;max-width:180px"><datalist id="dl-tags">${allTags.filter(g => !t.tags.includes(g)).map(g => `<option value="${esc(g)}">`).join('')}</datalist>`),
+    prow('◈', 'Tags', `${t.tags.map((g, i) => `<span class="chip tchip" style="background:${tagColor(g)}">${esc(g)}<button type="button" data-tagrm="${i}" aria-label="Tirar a tag ${esc(g)}">×</button></span>`).join('')}<input id="ed-tagin" class="pin" placeholder="${t.tags.length ? '+ tag' : 'Vazio'}" autocomplete="off" autocapitalize="none" enterkeyhint="done" style="flex:1 1 70px;min-width:70px;max-width:180px"><div class="tagsug" id="ed-tagsug" hidden></div>`),
     ...(kidsOf(t).length || E.isNew ? [] : [prow('↑', 'Tarefa principal', parentOf(t)
       ? `<button type="button" class="plink" data-subopen="${esc(t.parent)}"><span class="key">${esc(keyOf(parentOf(t)))}</span> ${esc(parentOf(t).title)}</button><button type="button" class="ib sm" id="ed-unpar" aria-label="Tirar da tarefa principal" title="Tirar da tarefa principal">${ic('x')}</button>`
       : `<select id="ed-par" class="pin"><option value="">Nenhuma (tarefa solta)</option>${Object.values(S.tasks).filter(x => x.board === t.board && x.id !== t.id && !x.parent && !isDone(x)).sort((a, c) => (a.num || 0) - (c.num || 0)).map(x => `<option value="${esc(x.id)}">${esc(keyOf(x))} · ${esc(x.title.slice(0, 60))}</option>`).join('')}</select>`)]),
@@ -1405,6 +1405,17 @@ function addField() {
   const name = $('#fn-name').value.trim(); if (!name) return $('#fn-name').focus();
   const b = S.boards[E.t.board], f = { id:'f' + rid(), name:name.slice(0, 40), type:$('#fn-type').value, card:false };
   setBoardFields(b, [...fieldsOf(b), f]); E.fnew = false; drawProps();
+}
+// sugestões de tags: aparecem assim que o campo ganha foco (a lista nativa do iPhone só aparecia depois)
+function drawTagSug() {
+  const box = $('#ed-tagsug'), inp = $('#ed-tagin'); if (!box || !inp || !E) return;
+  const q = fold(inp.value.replace(/^#/, '')), n = {};
+  for (const x of Object.values(S.tasks)) for (const g of x.tags) n[g] = (n[g] || 0) + 1;
+  const l = Object.keys(n).filter(g => !E.t.tags.includes(g) && (!q || fold(g).includes(q)))
+    .sort((a, b) => (q ? fold(b).startsWith(q) - fold(a).startsWith(q) : 0) || n[b] - n[a] || a.localeCompare(b)).slice(0, q ? 12 : 16);
+  box.innerHTML = l.map(g => `<button type="button" class="chip tchip" data-tagadd="${esc(g)}" style="background:${tagColor(g)}">${esc(g)}</button>`).join('')
+    + (q && !Object.keys(n).some(g => fold(g) === q) ? `<button type="button" class="chip tnew" data-tagadd="${esc(inp.value)}">+ criar “${esc(inp.value.trim())}”</button>` : '');
+  box.hidden = !box.innerHTML;
 }
 function addTag(v) {
   v = String(v || '').trim().toLowerCase().replace(/^#/, '').replace(/\s+/g, '-'); if (!v || E.t.tags.includes(v)) return;
@@ -2265,6 +2276,7 @@ $('#sheet').addEventListener('click', e => {
       else { const id = key.slice(3); E.t.f = { ...(E.t.f || {}) }; if (E.t.f[id] === v) delete E.t.f[id]; else E.t.f[id] = v; }
       drawProps(); return touchTask(true);
     }
+    const ta = el.closest('[data-tagadd]'); if (ta) { $('#ed-tagin').value = ''; return addTag(ta.dataset.tagadd); }
     const tr = el.closest('[data-tagrm]'); if (tr) { E.t.tags = E.t.tags.filter((_, i) => i !== +tr.dataset.tagrm); drawProps(); return touchTask(true); }
     if (el.closest('#ed-notes-v') && !el.closest('a')) return editNotes();
     if (el.closest('#fn-open')) { E.fnew = true; E.fedit = null; return drawProps(); }
@@ -2379,6 +2391,7 @@ dlg.addEventListener('input', e => {
     if (el.id === 'ed-title') { E.t.title = el.value; return touchTask(); }
     if (el.id === 'ed-notes') { E.t.notes = el.value; return touchTask(); }
     if (el.id === 'ed-tagin' && /,$/.test(el.value)) return addTag(el.value.slice(0, -1));
+    if (el.id === 'ed-tagin') return drawTagSug();
     if (el.dataset.fv != null && el.type !== 'checkbox' && el.type !== 'date') {
       E.t.f = { ...(E.t.f || {}) }; const f = fieldById(el.dataset.fv);
       const v = f?.type === 'num' ? (el.value === '' ? null : +el.value) : el.value.trim() ? el.value : null;
@@ -2415,7 +2428,7 @@ dlg.addEventListener('change', e => {
       if (el.type === 'checkbox' || f.type === 'url') drawProps();
       return touchTask(true);
     }
-    if (el.id === 'ed-tagin') return addTag(el.value);
+    if (el.id === 'ed-tagin') { if (Date.now() - tagPick < 800) return; return addTag(el.value); }
     if (el.id === 'fe-type' || el.id === 'fe-card') { const b = S.boards[E.t.board]; setBoardFields(b, fieldsOf(b).map(f => f.id === E.fedit ? { ...f, [el.id === 'fe-type' ? 'type' : 'card']:el.id === 'fe-type' ? el.value : el.checked } : f)); return drawProps(); }
     if (el.id === 'ed-board') {
       const b = S.boards[el.value]; E.t.board = b.id; E.t.col = b.cols.find(c => !c.done)?.id || b.cols[0].id; E.fedit = null; drawProps();
@@ -2442,7 +2455,13 @@ dlg.addEventListener('change', e => {
   if (el.id === 'tr-file' && el.files[0]) { el.files[0].text().then(txt => trelloImport(txt, $('#tr-board').value)); }
   if (BE && el.id === 'be-img' && el.files[0]) { shrinkImage(el.files[0]).then(d => { if (BE) { BE.img = d; drawBoardSheet(); } }, () => toast('Não consegui abrir essa imagem')); }
 });
+dlg.addEventListener('focusin', e => { if (E && e.target.id === 'ed-tagin') drawTagSug(); });
+// tocar numa sugestão não tira o foco do campo (o teclado não fecha)
+let tagPick = 0;
+dlg.addEventListener('mousedown', e => { if (e.target.closest('.tagsug')) e.preventDefault(); });
+dlg.addEventListener('pointerdown', e => { if (e.target.closest('.tagsug')) tagPick = Date.now(); });
 dlg.addEventListener('focusout', e => {
+  if (E && e.target.id === 'ed-tagin') setTimeout(() => { if (document.activeElement?.id !== 'ed-tagin') { const b = $('#ed-tagsug'); if (b) b.hidden = true; } }, 150);
   if (E && e.target.id === 'ed-notes') { e.target.hidden = true; const v = $('#ed-notes-v'); v.hidden = false; drawNotes(); }
 });
 dlg.addEventListener('keydown', e => {

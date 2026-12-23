@@ -980,3 +980,6 @@ button.glk{cursor:pointer}
   #bnav button{font-size:11px}
 }
 .gnum .in.need{border-color:var(--bad);box-shadow:0 0 0 2px var(--bad)}
+.tagsug{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;padding:8px 0 2px}
+.tagsug .chip{border:0;cursor:pointer;font:inherit;font-size:13px;font-weight:800;min-height:32px;padding:4px 10px}
+.tagsug .tnew{background:var(--card2);color:var(--ink);box-shadow:var(--px2)}
