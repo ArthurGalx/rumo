@@ -979,3 +979,4 @@ button.glk{cursor:pointer}
   .gnum{grid-template-columns:repeat(2,minmax(0,1fr))}
   #bnav button{font-size:11px}
 }
+.gnum .in.need{border-color:var(--bad);box-shadow:0 0 0 2px var(--bad)}

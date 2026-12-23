@@ -1822,7 +1822,7 @@ function drawGoalSheet(first) {
       <label><small>Agora</small><input id="ge-cur" class="in" inputmode="decimal" value="${num(g.cur)}" placeholder="0"></label>
       <label><small>Alvo</small><input id="ge-tgt" class="in" inputmode="decimal" value="${num(g.tgt)}" placeholder="${sg ? sg.n.toLocaleString('pt-BR') : 'ex.: 12'}"></label>
       <label><small>Unidade</small><input id="ge-unit" class="in" value="${esc(g.unit || '')}" placeholder="${sg?.unit ? esc(sg.unit) : 'R$, livros, km'}"></label></div>
-      <p class="hint">Aceita 45k, 45 mil ou 45.000. Com um alvo, a meta mostra a barra e diz se você está no ritmo do ano. Chegou no alvo, ela vira Feita.</p></div>`; })()}
+      <p class="hint">Aceita 45k, 45 mil ou 45.000. Com um alvo, a meta mostra a barra e diz se você está no ritmo do ano. Chegou no alvo, ela vira Feita.${sg && g.tgt == null ? ` Se deixar o Alvo vazio, uso ${esc(fmtN(sg.n, sg.unit))}, que está no título.` : ''}</p></div>`; })()}
     <label class="fld"><span>Tema</span><input id="ge-theme" class="in" list="ge-themes" value="${esc(g.theme)}" placeholder="Financeiro, Bem-estar, Carreira…"><datalist id="ge-themes">${themes.map(t => `<option value="${esc(t)}">`).join('')}</datalist></label>
     ${parents.length ? `<label class="fld"><span>Faz parte de</span><select id="ge-par" class="in"><option value="">Nenhuma</option>${['5', '10'].map(h => { const l = parents.filter(x => x.h === h); return l.length ? `<optgroup label="${GHN[h]}">${l.map(x => `<option value="${esc(x.id)}" ${x.id === g.parent ? 'selected' : ''}>${esc(x.title.slice(0, 70))}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>` : ''}
     <label class="fld"><span>Notas (por que importa, como medir)</span><textarea id="ge-notes" class="in grow" rows="2">${esc(g.notes || '')}</textarea></label>
@@ -1845,6 +1845,11 @@ function saveGoal() {
   if (g.h !== 'ano') delete g.y; else g.y = +g.y || thisYear();
   for (const k of ['ini', 'cur', 'tgt']) { const v = parseNum(g[k]); if (v == null) delete g[k]; else g[k] = v; }
   g.unit = String(g.unit || '').trim(); if (!g.unit) delete g.unit;
+  if (g.tgt == null && (g.cur != null || g.ini != null)) { // preencheu o Agora mas não o Alvo
+    const sg = gSuggest(g.title);
+    if (sg) { g.tgt = sg.n; if (!g.unit && sg.unit) g.unit = sg.unit; }
+    else { const el = $('#ge-tgt'); el?.focus(); el?.classList.add('need'); toast('Falta o Alvo: até quanto você quer chegar?'); return; }
+  }
   if (g.tgt == null) { delete g.ini; delete g.cur; }
   else if (g.cur != null) { // número manda no status: chegou no alvo vira Feita; começou a andar vira Tentando
     const ini = g.ini || 0, hit = g.tgt >= ini ? g.cur >= g.tgt : g.cur <= g.tgt;
@@ -2367,7 +2372,7 @@ dlg.addEventListener('input', e => {
     if (el.id === 'ge-theme') GE.theme = el.value.trim();
     if (el.id === 'ge-notes') GE.notes = el.value;
     if (el.id === 'ge-y') GE.y = +el.value || GE.y;
-    if (['ge-ini', 'ge-cur', 'ge-tgt', 'ge-unit'].includes(el.id)) GE[el.id.slice(3)] = el.value;
+    if (['ge-ini', 'ge-cur', 'ge-tgt', 'ge-unit'].includes(el.id)) { GE[el.id.slice(3)] = el.value; el.classList.remove('need'); }
   }
   if (E) {
     if (el.classList.contains('grow')) grow(el);
