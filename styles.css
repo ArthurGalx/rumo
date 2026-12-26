@@ -1014,3 +1014,7 @@ body:not(.extra) :is(#tabs,#bnav) [data-v="lista"],body:not(.extra) :is(#tabs,#b
   .hero .side3 .streak svg.ring,.hero .side3 .streak .ring{width:40px;height:40px;flex:none}
   .hero .side3 .streak img{width:32px;height:32px}
 }
+.tgm{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tgm select{flex:1 1 120px;min-width:0}
+.tgm span{color:var(--mute);font-weight:700}
+.tgm .btn{width:auto}

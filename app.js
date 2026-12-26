@@ -230,10 +230,12 @@ const sortKeys = o => { if (Array.isArray(o)) return o.map(sortKeys); if (o && t
 function applyData(m) {
   S.boards = m.boards; S.tasks = m.tasks; S.habits = m.habits; S.goals = m.goals || {}; S.profile = { ...DEF, ...m.profile }; S.del = m.del;
   Object.values(S.tasks).forEach(normTask);
+  const tagFix = mergeTagDupes();
   if (Object.keys(S.boards).length || Object.keys(S.tasks).length || Object.keys(S.habits).length || Object.keys(S.goals).length) S.started = true;
   if (S.ui.board && !S.boards[S.ui.board]) S.ui.board = null;
   snap();
   try { localStorage.setItem(KEY, JSON.stringify({ v:1, ...dataOf(), saved:Date.now() })); } catch {}
+  if (tagFix) save(); // manda a correção para o outro aparelho
   render();
 }
 
@@ -492,7 +494,7 @@ function quickAdd(txt) {
 function parseQuick(s) {
   const o = { tags:[] };
   s = String(s || '')
-    .replace(/(^|\s)#([\p{L}\p{N}_-]+)/gu, (m, a, t) => { o.tags.push(t.toLowerCase()); return a; })
+    .replace(/(^|\s)#([\p{L}\p{N}_-]+)/gu, (m, a, t) => { o.tags.push(sameTag(t.toLowerCase())); return a; })
     .replace(/(^|\s)!([1-5])(?=\s|$)/g, (m, a, n) => { o.impact = +n; return a; })
     .replace(/(^|\s)~([1-5])(?=\s|$)/g, (m, a, n) => { o.effort = +n; return a; })
     .replace(/(^|\s)@(hoje|amanh[ãa])(?=\s|$)/giu, (m, a, w) => { o.due = dk(addDays(startOfDay(Date.now()), /^hoje$/i.test(w) ? 0 : 1)); return a; })
@@ -1421,8 +1423,28 @@ function drawTagSug() {
     + (q && !Object.keys(n).some(g => fold(g) === q) ? `<button type="button" class="chip tnew" data-tagadd="${esc(inp.value)}">+ criar “${esc(inp.value.trim())}”</button>` : '');
   box.hidden = !box.innerHTML;
 }
+// tags repetidas: as que só mudam no acento ou na maiúscula viram uma só (fica a com acento; empate, a mais usada)
+const tagCount = () => { const n = {}; for (const t of Object.values(S.tasks)) for (const g of t.tags) n[g] = (n[g] || 0) + 1; return n; };
+const accents = g => (g.normalize('NFD').match(/[\u0300-\u036f]/g) || []).length;
+function renameTags(map) {
+  let k = 0;
+  for (const t of Object.values(S.tasks)) { const nt = [...new Set(t.tags.map(g => map[g] || g))]; if (nt.join() !== t.tags.join()) { S.tasks[t.id] = { ...t, tags:nt }; k++; } }
+  for (const [b, l] of Object.entries(S.ui.filt || {})) S.ui.filt[b] = l.map(r => r.f === 'tags' && map[r.v] ? { ...r, v:map[r.v] } : r);
+  return k;
+}
+function mergeTagDupes() {
+  const n = tagCount(), groups = {}, map = {};
+  for (const g of Object.keys(n)) (groups[fold(g)] = groups[fold(g)] || []).push(g);
+  for (const l of Object.values(groups)) if (l.length > 1) {
+    const best = [...l].sort((a, b) => accents(b) - accents(a) || n[b] - n[a] || a.localeCompare(b))[0];
+    for (const g of l) if (g !== best) map[g] = best;
+  }
+  return Object.keys(map).length ? renameTags(map) : 0;
+}
+// tag nova igual a uma que já existe (fora o acento): usa a que existe
+const sameTag = v => Object.keys(tagCount()).find(g => fold(g) === fold(v)) || v;
 function addTag(v) {
-  v = String(v || '').trim().toLowerCase().replace(/^#/, '').replace(/\s+/g, '-'); if (!v || E.t.tags.includes(v)) return;
+  v = String(v || '').trim().toLowerCase().replace(/^#/, '').replace(/\s+/g, '-'); if (v) v = sameTag(v); if (!v || E.t.tags.includes(v)) return;
   E.t.tags = [...E.t.tags, v]; touchTask(true); drawProps(); $('#ed-tagin')?.focus();
 }
 
@@ -1587,6 +1609,10 @@ function openSettings() {
     <label class="fld"><span>Meta de XP por semana</span><input id="st-goal" class="in" type="number" min="50" step="10" inputmode="numeric" value="${p.goal}" style="max-width:200px"></label>
     <div class="fld"><span>Concluídas antigas</span>${segT('st-arch', ['7', '14', '30', '0'], String(archDays()), ['7 dias', '14 dias', '30 dias', 'Nunca'])}
       <p class="hint" style="margin:6px 0 0">Depois desse tempo, a tarefa concluída sai do quadro e da lista. Ela continua na busca e no seu XP.</p></div>
+    ${(() => { const n = tagCount(), l = Object.keys(n).sort((a, b) => a.localeCompare(b)); if (l.length < 2) return '';
+      const opts = sel => l.map(g => `<option value="${esc(g)}" ${g === sel ? 'selected' : ''}>${esc(g)} (${n[g]})</option>`).join('');
+      return `<div class="fld"><span>Juntar tags</span><p class="hint" style="margin:0 0 6px">Para tags parecidas, como estudo e estudos. As que só mudam no acento já são juntadas sozinhas.</p>
+      <div class="tgm"><select id="tg-from" class="in">${opts(l[0])}</select><span>vira</span><select id="tg-to" class="in">${opts(l[1])}</select><button type="button" class="btn" id="tg-go">Juntar</button></div></div>`; })()}
     ${syncBox()}
     ${quickBox()}
     <div class="fld"><span>Calendário do iPhone</span><p class="hint" style="margin:0 0 6px">Baixa um arquivo com as tarefas abertas que têm prazo, com aviso às 9h do dia. Abra o arquivo e toque em <b>Adicionar todos</b>. Ele não se atualiza sozinho: quando mudar os prazos, baixe de novo.</p>
@@ -2362,6 +2388,12 @@ $('#sheet').addEventListener('click', e => {
   // ajustes
   if (el.closest('[data-cfld]')) return toggleCardField(el.closest('[data-cfld]'));
   if (el.closest('#st-ics')) return icsExport();
+  if (el.closest('#tg-go')) {
+    const a = $('#tg-from').value, b = $('#tg-to').value; if (!a || !b || a === b) return toast('Escolha duas tags diferentes');
+    const before = clone(S.tasks), k = renameTags({ [a]:b }); save(); render(); openSettings();
+    setTimeout(() => $('#tg-go')?.scrollIntoView({ block:'center' }), 30);
+    return toast(`“${a}” virou “${b}” em ${k} tarefa${k === 1 ? '' : 's'}`, () => { S.tasks = before; save(); render(); });
+  }
   if (el.closest('#qa-copy')) { navigator.clipboard?.writeText(el.closest('#qa-copy').dataset.v).then(() => toast('Copiado'), () => toast('Não foi possível copiar')); return; }
   const st = el.closest('#st-mode button,#st-dense button,#st-acc button,#st-home button,#st-hmode button,#st-arch button,#st-extra button');
   if (st) {
@@ -2525,6 +2557,7 @@ if ((S.profile.xpv || 1) < XPV) {
     else if (!curBoard()) setTimeout(() => toast('Crie um quadro antes de adicionar tarefas'), 300);
   }
 }
+if (mergeTagDupes()) save();
 draw();
 setSync(SY.cfg.token ? (SY.cfg.last ? 'Sincronizado às ' + hhmm(SY.cfg.last) : 'Sincronização ligada') : S.started ? 'Salvo neste aparelho' : '');
 syncNow();
