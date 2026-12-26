@@ -985,3 +985,32 @@ button.glk{cursor:pointer}
 .tagsug .tnew{background:var(--card2);color:var(--ink);box-shadow:var(--px2)}
 /* Lista e Matriz: só aparecem se ligadas em Ajustes */
 body:not(.extra) :is(#tabs,#bnav) [data-v="lista"],body:not(.extra) :is(#tabs,#bnav) [data-v="matriz"]{display:none}
+/* Semana enxuta: o resto fica em "Mais da semana" */
+.wk>.focus{grid-column:span 7}
+.wk>.days{grid-column:span 5}
+.wmore{grid-column:span 12}
+.wmore>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 18px;background:var(--panel);box-shadow:var(--px),0 6px 0 0 rgb(40 20 0/.2),var(--bevel);margin:3px}
+.wmore>summary::-webkit-details-marker{display:none}
+.wmore>summary b{font:600 18px var(--hf)}
+.wmore>summary b::after{content:" ›";font-family:Nunito,sans-serif}
+.wmore[open]>summary b::after{content:" ⌄"}
+.wmore>summary small{color:var(--mute);font-weight:700;margin-left:auto}
+.wk2{margin-top:14px}
+/* Filtrar e Ordenar: abas (só no celular) */
+.ptabs{display:none}
+@media (max-width:900px){
+  .wk>.focus,.wk>.days{grid-column:span 12}
+  .sortw:not(.filtw)>#sort{display:none}
+  .ptabs{display:flex;gap:6px;margin:0 0 12px}
+  .ptabs button{flex:1;border:0;padding:9px 6px;font:800 14px Nunito,sans-serif;background:var(--card2);color:var(--mute);box-shadow:var(--px2);cursor:pointer}
+  .ptabs button[aria-selected=true]{background:var(--acc);color:var(--acc-ink)}
+}
+@media (max-width:900px){
+  .ptabs + .ph b{display:none}
+  .hero .side3{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .hero .side3 .streak{padding:8px 10px;gap:8px;min-width:0}
+  .hero .side3 .streak b{font-size:17px}
+  .hero .side3 .streak small{font-size:12px;line-height:1.2}
+  .hero .side3 .streak svg.ring,.hero .side3 .streak .ring{width:40px;height:40px;flex:none}
+  .hero .side3 .streak img{width:32px;height:32px}
+}

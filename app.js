@@ -443,7 +443,7 @@ function drawFilt() {
     if (fd[2] === 'num') return `<input type="number" class="in" ${at} value="${esc(r.v ?? '')}" inputmode="decimal" placeholder="valor">`;
     return `<input class="in" ${at} value="${esc(r.v || '')}" placeholder="texto">`;
   };
-  $('#filtpop').innerHTML = `<div class="ph"><b>Filtrar</b><span class="hint">Mostra só o que passa em todas as regras${curBoard() ? ' (vale para ' + esc(curBoard().name) + ')' : ''}.</span></div>
+  $('#filtpop').innerHTML = `${ptabs('f')}<div class="ph"><b>Filtrar</b><span class="hint">Mostra só o que passa em todas as regras${curBoard() ? ' (vale para ' + esc(curBoard().name) + ')' : ''}.</span></div>
     ${S.ui.view === 'matriz' || S.ui.view === 'lista' ? `<label class="toggle fp-all"><input type="checkbox" id="fp-all" ${S.ui.all ? 'checked' : ''}> Todos os quadros</label>` : ''}
     <div class="srows">${l.map((r, i) => { const fd = all.find(f => f[0] === r.f); return `<div class="srow frow" data-i="${i}">
       <select class="in" data-ff aria-label="Campo do filtro ${i + 1}">${opts(all.map(f => [f[0], f[1]]), r.f)}</select>
@@ -1071,26 +1071,28 @@ function vWeek() {
       <div class="garden"><img class="px" src="${window.PX ? PX.garden(w.xp / goal) : ''}" width="160" height="192" alt="Seu jardim: ${stage(w.xp / goal)}"><small>${stage(w.xp / goal)}</small></div>
       <div class="goal"><div class="big">${w.xp}<span> / ${goal} XP nesta semana</span></div>
         <div class="bar"><i style="width:${Math.min(100, w.xp / goal * 100)}%"></i></div>
-        <small style="color:var(--mute)">${fmtD(wsD)} a ${fmtD(weD)}${w.bonus ? ` · ${w.bonus} XP de desafios` : ''}${hxpWeek ? ` · ${hxpWeek} XP de hábitos` : ''}. Seu jardim cresce com o XP da semana e floresce quando você bate a meta.</small></div>
+        <small style="color:var(--mute)">${fmtD(wsD)} a ${fmtD(weD)}${w.bonus ? ` · ${w.bonus} XP de desafios` : ''}${hxpWeek ? ` · ${hxpWeek} XP de hábitos` : ''}</small></div>
       <div class="side3"><div class="streak">${ring((st.total - st.from) / (st.to - st.from), st.level, 52)}<div><b style="font-size:19px">${lvlName(st.level)}</b><small>${st.total} XP · faltam ${st.to - st.total}</small></div></div>
         <div class="streak">${sp('sun', 3)}<div><b>${st.streak}</b><small>dia${st.streak === 1 ? '' : 's'} seguido${st.streak === 1 ? '' : 's'} · recorde ${st.best}</small></div></div></div>
     </section>
-    ${(() => { const l = goalsOf('ano', thisYear()); if (!l.length) return ''; const d = l.filter(g => g.st === 'feita').length; return `<button type="button" class="wmeta" data-gogo="metas"><b>Metas de ${thisYear()}</b>${sbar(d, l.length)}<small>${d} de ${l.length} feitas · ver metas ›</small></button>`; })()}
     ${reviewCard(true)}
-    <section class="days"><h2>XP por dia<small>meta diária ≈ ${Math.round(goal / 5)} XP</small></h2>
-      <div class="dbars">${st.daysXp.map((x, i) => `<div class="dbar${i === today ? ' today' : ''}"><span class="v">${x || ''}</span><div class="b" style="height:${Math.max(4, x / mx * 100)}%"><i style="height:${x ? 100 : 0}%"></i></div><small>${DSEM[i]}</small></div>`).join('')}</div></section>
-    <section class="balance"><h2>Equilíbrio da semana</h2>
-      ${boardsSorted().map(b => { const x = st.byBoard[b.id] || 0; const bg = thOf(b.bg).field; return `<div class="brow"><span>${esc(b.name)}</span><div class="bar"><i style="width:${x / bmax * 100}%;background:${bg}"></i></div><b>${x} XP</b></div>`; }).join('')}
-      <div class="brow"><span>Hábitos</span><div class="bar"><i style="width:${Math.min(100, hxpWeek / bmax * 100)}%;background:${HC[1]}"></i></div><b>${hxpWeek} XP</b></div>
-    </section>
-    <section class="quests"><h2>Desafios da semana<small>${w.qs.filter(q => q.ok).length}/${w.qs.length} completos</small></h2>
-      ${w.qs.map(q => `<div class="qst${q.ok ? ' ok' : ''}"><div><b>${q.name}</b><br><small>${q.desc} · ${Math.min(q.cur, q.goal)}/${q.goal}</small></div><span class="rw">${q.ok ? '✓ ' : ''}+${q.xp} XP</span><div class="bar"><i style="width:${Math.min(100, q.cur / q.goal * 100)}%"></i></div></div>`).join('')}</section>
     <section class="focus"><h2>${sp('flower', 2)}Foco da semana<small>+5 XP cada</small></h2>
       ${focus.map(t => `<div class="fitem${isDone(t) ? ' isdone' : ''}"><button type="button" class="chk" data-fdone="${esc(t.id)}" aria-label="Concluir" style="${isDone(t) ? 'background:#18b26b;border-color:#18b26b;color:#fff' : ''}">${ic('check')}</button><button type="button" class="t" data-t="${esc(t.id)}">${esc(t.title)}<br><span class="b">${esc(S.boards[t.board]?.name || '')}</span></button></div>`).join('') || '<p style="color:var(--mute);margin:0">Escolha até 5 tarefas para focar. Elas valem mais XP.</p>'}
       ${sugg.length ? `<div class="sub">Sugestões por impacto e esforço</div>${sugg.map(t => `<div class="fitem"><button type="button" class="t" data-t="${esc(t.id)}">${esc(t.title)}<br><span class="b">${esc(S.boards[t.board]?.name || '')} · I${t.impact} E${t.effort}</span></button><button type="button" class="sb" data-focus="${esc(t.id)}">+ Foco</button></div>`).join('')}` : ''}
     </section>
+    <section class="days"><h2>XP por dia<small>meta diária ≈ ${Math.round(goal / 5)} XP</small></h2>
+      <div class="dbars">${st.daysXp.map((x, i) => `<div class="dbar${i === today ? ' today' : ''}"><span class="v">${x || ''}</span><div class="b" style="height:${Math.max(4, x / mx * 100)}%"><i style="height:${x ? 100 : 0}%"></i></div><small>${DSEM[i]}</small></div>`).join('')}</div></section>
+    <details class="wmore"${S.ui.wmore ? ' open' : ''}><summary><b>Mais da semana</b><small>desafios ${w.qs.filter(q => q.ok).length}/${w.qs.length} · conquistas ${badges(st).filter(x => x[2]).length}/${badges(st).length} · equilíbrio</small></summary>
+      <div class="wk wk2">
+    <section class="quests"><h2>Desafios da semana<small>${w.qs.filter(q => q.ok).length}/${w.qs.length} completos</small></h2>
+      ${w.qs.map(q => `<div class="qst${q.ok ? ' ok' : ''}"><div><b>${q.name}</b><br><small>${q.desc} · ${Math.min(q.cur, q.goal)}/${q.goal}</small></div><span class="rw">${q.ok ? '✓ ' : ''}+${q.xp} XP</span><div class="bar"><i style="width:${Math.min(100, q.cur / q.goal * 100)}%"></i></div></div>`).join('')}</section>
+    <section class="balance"><h2>Equilíbrio da semana</h2>
+      ${boardsSorted().map(b => { const x = st.byBoard[b.id] || 0; const bg = thOf(b.bg).field; return `<div class="brow"><span>${esc(b.name)}</span><div class="bar"><i style="width:${x / bmax * 100}%;background:${bg}"></i></div><b>${x} XP</b></div>`; }).join('')}
+      <div class="brow"><span>Hábitos</span><div class="bar"><i style="width:${Math.min(100, hxpWeek / bmax * 100)}%;background:${HC[1]}"></i></div><b>${hxpWeek} XP</b></div>
+    </section>
     <section class="badges"><h2>${sp('sun', 2)}Conquistas<small>${badges(st).filter(x => x[2]).length}/${badges(st).length}</small></h2>
       <div class="bgrid">${badges(st).map(([n, d, on, icn]) => `<div class="badge${on ? ' on' : ''}"><span class="md">${sp(on ? icn : 'seed', 3)}</span><b>${n}</b><small>${d}</small></div>`).join('')}</div></section>
+      </div></details>
   </div>`;
 }
 function habCard(h, sel) {
@@ -1203,7 +1205,7 @@ let RV = null;
 const revKey = () => dk(weekStart(Date.now()));
 function reviewCard(always) {
   const done = !!(S.profile.revs || {})[revKey()], d = wd(Date.now());
-  if (!always && (done || d < 4)) return '';
+  if (done || (!always && d < 4)) return '';
   return `<button type="button" class="wmeta wrev${done ? ' ok' : ''}" data-act="review">${sp(done ? 'flower' : 'sprout', 2)}<b>Revisão da semana</b><small>${done ? 'feita ✓ · pode refazer quando quiser' : `uns 5 minutos · +${REVIEW_XP} XP`} ›</small></button>`;
 }
 function openReview() { RV = { step:0 }; drawReview(); }
@@ -2096,10 +2098,12 @@ function toggleCardField(b) {
   document.querySelectorAll(`[data-cfld="${k}"]`).forEach(x => x.setAttribute('aria-pressed', o[k]));
 }
 const opts = (pairs, cur) => pairs.map(([v, n]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
+// no celular, Filtrar e Ordenar dividem um botão só: abas no topo da janela
+const ptabs = cur => S.ui.view === 'quadro' || S.ui.view === 'lista' ? `<div class="ptabs" role="tablist"><button type="button" role="tab" data-ptab="f" aria-selected="${cur === 'f'}">Filtrar${filters().filter(r => NOVAL.includes(r.op) || (r.v != null && r.v !== '')).length ? ` (${filters().filter(r => NOVAL.includes(r.op) || (r.v != null && r.v !== '')).length})` : ''}</button><button type="button" role="tab" data-ptab="s" aria-selected="${cur === 's'}">Ordenar${sorts().length ? ` (${sorts().length})` : ''}</button></div>` : '';
 function drawPop() {
   const l = sorts(), used = new Set(l.map(s => s.f));
   const cur = JSON.stringify(l);
-  $('#sortpop').innerHTML = `<div class="ph"><b>Ordenar</b><span class="hint">A 1ª regra manda; empatou, vale a próxima.</span></div>
+  $('#sortpop').innerHTML = `${ptabs('s')}<div class="ph"><b>Ordenar</b><span class="hint">A 1ª regra manda; empatou, vale a próxima.</span></div>
     <div class="srows">${l.map((s, i) => `<div class="srow" data-i="${i}">
       <span class="sn">${i + 1}º</span>
       <select class="in" data-sf aria-label="Campo da regra ${i + 1}">${opts(allSortFields().filter(([k]) => k === s.f || !used.has(k)), s.f)}</select>
@@ -2118,6 +2122,7 @@ function openFilt() { closePop(); drawFilt(); $('#filtpop').hidden = false; $('#
 function closeFilt() { const p = $('#filtpop'); if (p && !p.hidden) { p.hidden = true; $('#filt').setAttribute('aria-expanded', 'false'); } }
 $('#filt').addEventListener('click', () => $('#filtpop').hidden ? openFilt() : closeFilt());
 $('#filtpop').addEventListener('click', e => {
+  if (e.target.closest('[data-ptab="s"]')) return openPop();
   const el = e.target, l = clone(filters()), i = +el.closest('[data-i]')?.dataset.i;
   if (el.closest('[data-fx]')) l.splice(i, 1);
   else if (el.closest('[data-fadd]')) l.push(fNew('status'));
@@ -2141,6 +2146,7 @@ $('#filtpop').addEventListener('input', e => {
 });
 $('#sort').addEventListener('click', () => $('#sortpop').hidden ? openPop() : closePop());
 $('#sortpop').addEventListener('click', e => {
+  if (e.target.closest('[data-ptab="f"]')) return openFilt();
   const el = e.target, l = clone(sorts()), i = +el.closest('[data-i]')?.dataset.i;
   if (el.closest('[data-cfld]')) return toggleCardField(el.closest('[data-cfld]'));
   const cfc = el.closest('[data-cfc]'); if (cfc) { const b = curBoard(); return setBoardFields(b, fieldsOf(b).map(f => f.id === cfc.dataset.cfc ? { ...f, card:!f.card } : f)); }
@@ -2237,6 +2243,7 @@ view.addEventListener('keydown', e => {
   }
   if (e.key === 'Enter' && e.target.matches('.card:not(.draft),tr[data-t]')) openTask(e.target.dataset.t);
 });
+view.addEventListener('toggle', e => { if (e.target.classList?.contains('wmore')) { S.ui.wmore = e.target.open; saveUi(); } }, true);
 view.addEventListener('input', e => { if (DR && e.target.id === 'dr-title') DR.title = e.target.value; });
 view.addEventListener('submit', e => {
   e.preventDefault();
