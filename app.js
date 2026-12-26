@@ -64,6 +64,7 @@ const CARDF = [['tags', 'Tags'], ['imp', 'Impacto'], ['eff', 'Esforço'], ['due'
 const CARD_DEF = { tags:true, imp:true, eff:true, due:true, ck:true, sub:true, subc:true, key:false, xp:false };
 const HOMEV = ['hoje', 'semana', 'habitos', 'metas'];
 const VIEWS = ['hoje', 'quadro', 'lista', 'matriz', 'habitos', 'metas', 'semana'];
+const EXTRAV = ['lista', 'matriz']; // escondidas por padrão; voltam em Ajustes
 const cardOpt = () => ({ ...CARD_DEF, ...(S.profile.card || {}) });
 const KEY = 'rumo.v1', UIKEY = 'rumo.ui';
 const HABIT_XP = 8;
@@ -736,6 +737,7 @@ function applyTheme() {
   body.classList.toggle('m-light', p.mode === 'light');
   body.classList.toggle('m-dark', p.mode === 'dark');
   body.classList.toggle('dense', !!p.dense);
+  body.classList.toggle('extra', !!p.extra);
   body.classList.toggle('noxp', !cardOpt().xp);
   body.classList.toggle('noside', !!S.ui.noside);
   body.style.setProperty('--acc', p.acc);
@@ -789,6 +791,7 @@ let rq = 0, drag = null, pend = false;
 function render() { STC = null; if (rq) return; rq = requestAnimationFrame(() => { rq = 0; if (drag) { pend = true; return; } draw(); }); }
 function draw() {
   STC = null;
+  if (!S.profile.extra && EXTRAV.includes(S.ui.view)) S.ui.view = 'quadro';
   const b = curBoard();
   if (b) S.ui.board = b.id;
   applyTheme();
@@ -1191,7 +1194,6 @@ function vToday() {
       ${hDay.length || hPer.length ? `<div class="habs">${hDay.map(x => habCard(x, today)).join('')}${hPer.filter(x => !pdone(x, today)).map(x => habCard(x, today)).join('')}</div>` : `<p class="hnone">Nenhum hábito ainda. <button type="button" class="linkbtn" data-gogo="habitos">Criar hábitos →</button></p>`}
     </section>
     ${doneToday.length ? `<section class="tddone"><h2>Feitas hoje<small>${doneToday.length}</small></h2>${doneToday.slice(0, 8).map(t => `<div class="fitem isdone"><button type="button" class="chk" data-fdone="${esc(t.id)}" aria-label="Reabrir" style="background:var(--ok);border:2px solid var(--ok);color:#fff">${ic('check')}</button><button type="button" class="t" data-t="${esc(t.id)}">${esc(t.title)}</button></div>`).join('')}</section>` : ''}
-    <p class="tdfoot"><button type="button" class="linkbtn" data-act="ics">${ic('cal')} Mandar prazos para o Calendário</button></p>
   </div>`;
 }
 
@@ -1576,6 +1578,8 @@ function openSettings() {
     <div class="fld"><span>Fundo da Semana e dos Hábitos</span>${swatches('st-home', BG, p.homeBg || 'bosque')}
       <div style="margin-top:8px">${segT('st-hmode', ['cor', 'paisagem'], p.homeMode || 'cor', ['Cor e símbolos', 'Paisagem ilustrada'])}</div></div>
     <div class="fld"><span>Cor de destaque</span>${swatches('st-acc', ACC.map(([c, n]) => [c, c, n]), p.acc)}</div>
+    <div class="fld"><span>Lista e Matriz</span>${segT('st-extra', ['false', 'true'], String(!!p.extra), ['Esconder', 'Mostrar'])}
+      <p class="hint" style="margin:6px 0 0">Telas extras para ver as tarefas em tabela ou por impacto e esforço.</p></div>
     <div class="fld"><span>Cartões</span>${segT('st-dense', ['false', 'true'], String(!!p.dense), ['Confortáveis', 'Compactos'])}</div>
     <div class="fld"><span>O que aparece nos cartões</span>${cardFieldsHtml()}</div>
     <label class="fld"><span>Meta de XP por semana</span><input id="st-goal" class="in" type="number" min="50" step="10" inputmode="numeric" value="${p.goal}" style="max-width:200px"></label>
@@ -2352,7 +2356,7 @@ $('#sheet').addEventListener('click', e => {
   if (el.closest('[data-cfld]')) return toggleCardField(el.closest('[data-cfld]'));
   if (el.closest('#st-ics')) return icsExport();
   if (el.closest('#qa-copy')) { navigator.clipboard?.writeText(el.closest('#qa-copy').dataset.v).then(() => toast('Copiado'), () => toast('Não foi possível copiar')); return; }
-  const st = el.closest('#st-mode button,#st-dense button,#st-acc button,#st-home button,#st-hmode button,#st-arch button');
+  const st = el.closest('#st-mode button,#st-dense button,#st-acc button,#st-home button,#st-hmode button,#st-arch button,#st-extra button');
   if (st) {
     const g = st.parentElement.id, v = st.dataset.v;
     if (g === 'st-mode') S.profile.mode = v;
@@ -2361,6 +2365,7 @@ $('#sheet').addEventListener('click', e => {
     if (g === 'st-home') S.profile.homeBg = v;
     if (g === 'st-hmode') S.profile.homeMode = v;
     if (g === 'st-arch') S.profile.arch = +v;
+    if (g === 'st-extra') S.profile.extra = v === 'true';
     st.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === st));
     save(); render(); return;
   }
